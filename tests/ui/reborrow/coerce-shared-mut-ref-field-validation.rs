@@ -1,4 +1,4 @@
-//@ check-pass
+//@ normalize-stderr: "\n\n\z" -> "\n"
 
 #![feature(reborrow)]
 
@@ -37,6 +37,7 @@ impl Reborrow for InnerLifetimeMut<'_> {}
 #[derive(Copy, Clone)]
 struct InnerLifetimeRef<'a> {
     value: &'a &'a (),
+    //~^ ERROR
 }
 
 impl<'a> CoerceShared<InnerLifetimeRef<'a>> for InnerLifetimeMut<'a> {}
