@@ -790,3 +790,7 @@ auto:
       RUST_CONFIGURE_ARGS: --build=x86_64-pc-windows-msvc --enable-extended --enable-profiler
       SCRIPT: python x.py dist bootstrap --include-default-paths
     <<: *job-windows
+
+  - name: optional-x86_64-gnu-autodiff
+    continue_on_error: true
+    <<: *job-linux-4c
