@@ -199,7 +199,7 @@ impl<'tcx> ThirBuildCx<'tcx> {
                 // We don't need to do call adjust_span here since
                 // deref coercions always start with a built-in deref.
                 let call_def_id = deref.method_call(self.tcx);
-                // FIXME:? I hardly KNOWME (instantiate the binder correctly)
+                // FIXME(156581): actually instantiate the binder correctly (turbofishing/fndef changes)
                 let overloaded_callee = Ty::new_fn_def(
                     self.tcx,
                     call_def_id,
