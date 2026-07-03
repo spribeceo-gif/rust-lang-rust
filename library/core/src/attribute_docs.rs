@@ -532,7 +532,6 @@ mod expect_attribute {}
 ///     panic!("This test is meant to panic"); // This test passes.
 /// }
 ///
-/// ```rust
 /// #[test]
 /// #[should_panic]
 /// fn test_without_panic() {
