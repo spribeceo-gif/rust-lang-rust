@@ -340,14 +340,14 @@ mod warn_attribute {}
 //
 /// Defines a function-like procedural macro.
 ///
-/// Applied to a `pub` function at the root of a proc-macro crate, `proc_macro` makes that function usable as a macro invoked as 
+/// Applied to a `pub` function at the root of a proc-macro crate, `proc_macro` makes that function usable as a macro invoked as
 /// `foo!(...)` in other crates. The function receives the tokens written inside the invocation as a [`TokenStream`] and returns
 /// the [`TokenStream`] that replaces the invocation:
 ///
-/// ```rust
+/// ```rust, ignore
 /// extern crate proc_macro;
 /// use proc_macro::TokenStream;
-/// 
+///
 /// #[proc_macro]
 /// pub fn foo(input: TokenStream) -> TokenStream {
 ///    "fn answer() -> u32 { 67 }".parse().unwrap()
@@ -356,7 +356,7 @@ mod warn_attribute {}
 ///
 /// The macro can only be invoked from other crates, not from the crate where it is defined:
 ///
-/// ```rust
+/// ```rust,ignore
 /// use my_macro_crate::foo;
 ///
 /// // Expands to `fn answer() -> u32 { 67 }`.
@@ -367,7 +367,7 @@ mod warn_attribute {}
 /// }
 /// ```
 ///
-/// The attribute is only usable with crates of the `proc-macro` crate type, which is set in the crate's `Cargo.toml` 
+/// The attribute is only usable with crates of the `proc-macro` crate type, which is set in the crate's `Cargo.toml`
 /// with `proc-macro = true` in the `[lib]` section. Using it anywhere else is a compilation error:
 ///
 /// ```text
