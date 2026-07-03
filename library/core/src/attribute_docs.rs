@@ -344,7 +344,7 @@ mod warn_attribute {}
 /// `foo!(...)` in other crates. The function receives the tokens written inside the invocation as a [`TokenStream`] and returns
 /// the [`TokenStream`] that replaces the invocation:
 ///
-/// ```rust, ignore
+/// ```rust, ignore (requires depending on the proc-macro crate)
 /// extern crate proc_macro;
 /// use proc_macro::TokenStream;
 ///
@@ -356,7 +356,7 @@ mod warn_attribute {}
 ///
 /// The macro can only be invoked from other crates, not from the crate where it is defined:
 ///
-/// ```rust,ignore
+/// ```rust,ignore (requires depending on the proc-macro crate)
 /// use my_macro_crate::foo;
 ///
 /// // Expands to `fn answer() -> u32 { 67 }`.
