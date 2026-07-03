@@ -227,7 +227,7 @@ mod cfg_attribute {}
 ///
 /// ```rust
 /// #[cfg_attr(all(feature = "system", feature = "disk"),
-/// doc = "This module is only accessible when both `system` and `disk` are enabled")
+/// doc = "This module is only accessible when both `system` and `disk` are enabled")]
 /// mod my_module { ... }
 /// ```
 ///
