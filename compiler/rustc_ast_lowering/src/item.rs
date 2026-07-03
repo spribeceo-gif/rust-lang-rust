@@ -1902,7 +1902,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
     pub(super) fn lower_define_opaque(
         &mut self,
         hir_id: HirId,
-        define_opaque: &Option<ThinVec<(NodeId, Path)>>,
+        define_opaque: &Option<ThinVec<(NodeId, Box<Path>)>>,
     ) {
         assert_eq!(self.define_opaque, None);
         assert!(hir_id.is_owner());

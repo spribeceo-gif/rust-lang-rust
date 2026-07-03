@@ -564,7 +564,7 @@ impl<'a> Parser<'a> {
     fn parse_remaining_bounds_path(
         &mut self,
         generic_params: ThinVec<GenericParam>,
-        path: ast::Path,
+        path: Box<ast::Path>,
         lo: Span,
         parse_plus: bool,
         parens: ast::Parens,
@@ -1453,7 +1453,7 @@ impl<'a> Parser<'a> {
     }
 
     // recovers a `Fn(..)` parenthesized-style path from `fn(..)`
-    fn recover_path_from_fn(&mut self) -> Option<ast::Path> {
+    fn recover_path_from_fn(&mut self) -> Option<Box<ast::Path>> {
         let fn_token_span = self.token.span;
         self.bump();
         let args_lo = self.token.span;
@@ -1463,7 +1463,7 @@ impl<'a> Parser<'a> {
         match self.parse_fn_decl(&mode, AllowPlus::No, RecoverReturnSign::OnlyFatArrow) {
             Ok(decl) => {
                 self.dcx().emit_err(ExpectedFnPathFoundFnKeyword { fn_token_span });
-                Some(ast::Path {
+                Some(Box::new(ast::Path {
                     span: fn_token_span.to(self.prev_token.span),
                     segments: thin_vec![ast::PathSegment {
                         ident: Ident::new(sym::Fn, fn_token_span),
@@ -1478,7 +1478,7 @@ impl<'a> Parser<'a> {
                         ))),
                     }],
                     tokens: None,
-                })
+                }))
             }
             Err(diag) => {
                 diag.cancel();

@@ -4526,7 +4526,11 @@ fn mk_where_bound_predicate(
             bound_generic_params: ThinVec::new(),
             modifiers: ast::TraitBoundModifiers::NONE,
             trait_ref: ast::TraitRef {
-                path: ast::Path { segments: modified_segments, span: DUMMY_SP, tokens: None },
+                path: Box::new(ast::Path {
+                    segments: modified_segments,
+                    span: DUMMY_SP,
+                    tokens: None
+                }),
                 ref_id: DUMMY_NODE_ID,
             },
             span: DUMMY_SP,

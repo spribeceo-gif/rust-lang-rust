@@ -1509,11 +1509,8 @@ impl<'a> Parser<'a> {
                 self.bump(); // `in`
                 let path = self.parse_path(PathStyle::Mod)?; // `path`
                 self.expect(exp!(CloseParen))?; // `)`
-                let vis = VisibilityKind::Restricted {
-                    path: Box::new(path),
-                    id: ast::DUMMY_NODE_ID,
-                    shorthand: false,
-                };
+                let vis =
+                    VisibilityKind::Restricted { path, id: ast::DUMMY_NODE_ID, shorthand: false };
                 return Ok(Visibility {
                     span: lo.to(self.prev_token.span),
                     kind: vis,
@@ -1526,11 +1523,8 @@ impl<'a> Parser<'a> {
                 self.bump(); // `(`
                 let path = self.parse_path(PathStyle::Mod)?; // `crate`/`super`/`self`
                 self.expect(exp!(CloseParen))?; // `)`
-                let vis = VisibilityKind::Restricted {
-                    path: Box::new(path),
-                    id: ast::DUMMY_NODE_ID,
-                    shorthand: true,
-                };
+                let vis =
+                    VisibilityKind::Restricted { path, id: ast::DUMMY_NODE_ID, shorthand: true };
                 return Ok(Visibility {
                     span: lo.to(self.prev_token.span),
                     kind: vis,
@@ -1602,11 +1596,8 @@ impl<'a> Parser<'a> {
         if self.eat_keyword(exp!(In)) {
             let path = self.parse_path(PathStyle::Mod)?; // `in path`
             self.expect(exp!(CloseParen))?; // `)`
-            let restriction = RestrictionKind::Restricted {
-                path: Box::new(path),
-                id: ast::DUMMY_NODE_ID,
-                shorthand: false,
-            };
+            let restriction =
+                RestrictionKind::Restricted { path, id: ast::DUMMY_NODE_ID, shorthand: false };
             let span = lo.to(self.prev_token.span);
             Ok((restriction, span, span))
         } else if self.look_ahead(1, |t| t == &token::CloseParen)
@@ -1614,11 +1605,8 @@ impl<'a> Parser<'a> {
         {
             let path = self.parse_path(PathStyle::Mod)?; // `crate`/`super`/`self`
             self.expect(exp!(CloseParen))?; // `)`
-            let restriction = RestrictionKind::Restricted {
-                path: Box::new(path),
-                id: ast::DUMMY_NODE_ID,
-                shorthand: true,
-            };
+            let restriction =
+                RestrictionKind::Restricted { path, id: ast::DUMMY_NODE_ID, shorthand: true };
             let span = lo.to(self.prev_token.span);
             Ok((restriction, span, span))
         } else {

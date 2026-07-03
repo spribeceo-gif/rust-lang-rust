@@ -1684,7 +1684,7 @@ pub enum AttributeKind {
     },
 
     /// Represents `#![test_runner(path)]`
-    TestRunner(Path),
+    TestRunner(Box<Path>),
 
     /// Represents `#[thread_local]`
     ThreadLocal,

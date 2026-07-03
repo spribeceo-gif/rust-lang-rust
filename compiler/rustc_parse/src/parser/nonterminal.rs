@@ -179,9 +179,9 @@ impl<'a> Parser<'a> {
                     }))
                 }
             }
-            NonterminalKind::Path => Ok(ParseNtResult::Path(Box::new(
+            NonterminalKind::Path => Ok(ParseNtResult::Path(
                 self.collect_tokens_no_attrs(|this| this.parse_path(PathStyle::Type))?,
-            ))),
+            )),
             NonterminalKind::Meta => {
                 Ok(ParseNtResult::Meta(Box::new(self.parse_attr_item(ForceCollect::Yes)?)))
             }

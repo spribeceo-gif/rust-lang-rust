@@ -5596,7 +5596,7 @@ impl<'a, 'ast, 'ra, 'tcx> LateResolutionVisitor<'a, 'ast, 'ra, 'tcx> {
         }
     }
 
-    fn resolve_define_opaques(&mut self, define_opaque: &Option<ThinVec<(NodeId, Path)>>) {
+    fn resolve_define_opaques(&mut self, define_opaque: &Option<ThinVec<(NodeId, Box<Path>)>>) {
         if let Some(define_opaque) = define_opaque {
             for (id, path) in define_opaque {
                 self.smart_resolve_path(*id, &None, path, PathSource::DefineOpaques);

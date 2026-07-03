@@ -48,7 +48,7 @@ impl Path {
         span: Span,
         self_ty: Ident,
         self_generics: &Generics,
-    ) -> ast::Path {
+    ) -> Box<ast::Path> {
         let mut idents = self.path.iter().map(|s| Ident::new(*s, span)).collect();
         let tys = self.params.iter().map(|t| t.to_ty(cx, span, self_ty, self_generics));
         let params = tys.map(GenericArg::Type).collect();
@@ -112,7 +112,7 @@ impl Ty {
         span: Span,
         self_ty: Ident,
         generics: &Generics,
-    ) -> ast::Path {
+    ) -> Box<ast::Path> {
         match self {
             Self_ => {
                 let params: Vec<_> = generics

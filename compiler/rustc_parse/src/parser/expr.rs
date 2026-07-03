@@ -3758,7 +3758,7 @@ impl<'a> Parser<'a> {
     fn maybe_parse_struct_expr(
         &mut self,
         qself: &Option<Box<ast::QSelf>>,
-        path: &ast::Path,
+        path: &Box<ast::Path>,
     ) -> Option<PResult<'a, Box<Expr>>> {
         let struct_allowed = !self.restrictions.contains(Restrictions::NO_STRUCT_LITERAL);
         match (struct_allowed, self.is_likely_struct_lit()) {
@@ -3848,7 +3848,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_struct_fields(
         &mut self,
-        pth: ast::Path,
+        pth: Box<ast::Path>, // njn: ref?
         recover: bool,
         close: ExpTokenPair,
     ) -> PResult<
@@ -4032,18 +4032,18 @@ impl<'a> Parser<'a> {
     pub(super) fn parse_expr_struct(
         &mut self,
         qself: Option<Box<ast::QSelf>>,
-        pth: ast::Path,
+        path: Box<ast::Path>,
         recover: bool,
     ) -> PResult<'a, Box<Expr>> {
-        let lo = pth.span;
+        let lo = path.span;
         let (fields, base, recovered_async) =
-            self.parse_struct_fields(pth.clone(), recover, exp!(CloseBrace))?;
+            self.parse_struct_fields(path.clone(), recover, exp!(CloseBrace))?;
         let span = lo.to(self.token.span);
         self.expect(exp!(CloseBrace))?;
         let expr = if let Some(guar) = recovered_async {
             ExprKind::Err(guar)
         } else {
-            ExprKind::Struct(Box::new(ast::StructExpr { qself, path: pth, fields, rest: base }))
+            ExprKind::Struct(Box::new(ast::StructExpr { qself, path, fields, rest: base }))
         };
         Ok(self.mk_expr(span, expr))
     }

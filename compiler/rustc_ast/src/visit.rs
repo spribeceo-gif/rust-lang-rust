@@ -389,7 +389,7 @@ macro_rules! common_visitor_and_walkers {
             ThinVec<GenericBound>,
             ThinVec<Ident>,
             ThinVec<(Ident, Option<Ident>)>,
-            ThinVec<(NodeId, Path)>,
+            ThinVec<(NodeId, Box<Path>)>,
             ThinVec<PathSegment>,
             ThinVec<PreciseCapturingArg>,
             ThinVec<Pat>,

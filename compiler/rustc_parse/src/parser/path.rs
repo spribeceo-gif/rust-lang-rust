@@ -77,7 +77,7 @@ impl<'a> Parser<'a> {
     /// `<T as U>::a`
     /// `<T as U>::F::a<S>` (without disambiguator)
     /// `<T as U>::F::a::<S>` (with disambiguator)
-    pub(super) fn parse_qpath(&mut self, style: PathStyle) -> PResult<'a, (Box<QSelf>, Path)> {
+    pub(super) fn parse_qpath(&mut self, style: PathStyle) -> PResult<'a, (Box<QSelf>, Box<Path>)> {
         let lo = self.prev_token.span;
         let ty = self.parse_ty()?;
 
@@ -92,7 +92,7 @@ impl<'a> Parser<'a> {
             path_span = path_lo.to(self.prev_token.span);
         } else {
             path_span = self.token.span.to(self.token.span);
-            path = ast::Path { segments: ThinVec::new(), span: path_span, tokens: None };
+            path = Box::new(ast::Path { segments: ThinVec::new(), span: path_span, tokens: None });
         }
 
         // See doc comment for `unmatched_angle_bracket_count`.
@@ -112,10 +112,9 @@ impl<'a> Parser<'a> {
             self.parse_path_segments(&mut path.segments, style, None)?;
         }
 
-        Ok((
-            qself,
-            Path { segments: path.segments, span: lo.to(self.prev_token.span), tokens: None },
-        ))
+        path.span = lo.to(self.prev_token.span);
+        path.tokens = None;
+        Ok((qself, path))
     }
 
     /// Recover from an invalid single colon, when the user likely meant a qualified path.
@@ -151,7 +150,7 @@ impl<'a> Parser<'a> {
         true
     }
 
-    pub fn parse_path(&mut self, style: PathStyle) -> PResult<'a, Path> {
+    pub fn parse_path(&mut self, style: PathStyle) -> PResult<'a, Box<Path>> {
         self.parse_path_inner(style, None)
     }
 
@@ -169,8 +168,10 @@ impl<'a> Parser<'a> {
         &mut self,
         style: PathStyle,
         ty_generics: Option<&Generics>,
-    ) -> PResult<'a, Path> {
-        let reject_generics_if_mod_style = |parser: &Parser<'_>, path: Path| {
+    ) -> PResult<'a, Box<Path>> {
+        let reject_generics_if_mod_style = |parser: &Parser<'_>,
+                                            mut path: Box<Path>|
+         -> Box<Path> {
             // Ensure generic arguments don't end up in attribute paths, such as:
             //
             //     macro_rules! m {
@@ -194,10 +195,9 @@ impl<'a> Parser<'a> {
                     .iter()
                     .map(|segment| PathSegment { ident: segment.ident, id: segment.id, args: None })
                     .collect();
-                Path { segments, ..path }
-            } else {
-                path
+                path.segments = segments;
             }
+            path
         };
 
         if let Some(path) =
@@ -221,7 +221,7 @@ impl<'a> Parser<'a> {
             segments.push(PathSegment::path_root(lo.shrink_to_lo().with_ctxt(mod_sep_ctxt)));
         }
         self.parse_path_segments(&mut segments, style, ty_generics)?;
-        Ok(Path { segments, span: lo.to(self.prev_token.span), tokens: None })
+        Ok(Box::new(Path { segments, span: lo.to(self.prev_token.span), tokens: None }))
     }
 
     pub(super) fn parse_path_segments(

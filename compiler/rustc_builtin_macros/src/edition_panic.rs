@@ -48,7 +48,7 @@ fn expand<'cx>(
         cx.expr(
             sp,
             ExprKind::MacCall(Box::new(MacCall {
-                path: Path {
+                path: Box::new(Path {
                     span: sp,
                     segments: cx
                         .std_path(&[sym::panic, mac])
@@ -56,7 +56,7 @@ fn expand<'cx>(
                         .map(|ident| PathSegment::from_ident(ident))
                         .collect(),
                     tokens: None,
-                },
+                }),
                 args: Box::new(DelimArgs {
                     dspan: DelimSpan::from_single(sp),
                     delim: Delimiter::Parenthesis,

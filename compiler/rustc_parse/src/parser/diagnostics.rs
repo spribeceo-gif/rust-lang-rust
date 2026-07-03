@@ -67,7 +67,7 @@ pub(super) fn dummy_arg(ident: Ident, guar: ErrorGuaranteed) -> Param {
 pub(super) trait RecoverQPath: Sized + 'static {
     const PATH_STYLE: PathStyle = PathStyle::Expr;
     fn to_ty(&self) -> Option<Box<Ty>>;
-    fn recovered(qself: Option<Box<QSelf>>, path: ast::Path) -> Self;
+    fn recovered(qself: Option<Box<QSelf>>, path: Box<ast::Path>) -> Self;
 }
 
 impl<T: RecoverQPath> RecoverQPath for Box<T> {
@@ -75,7 +75,7 @@ impl<T: RecoverQPath> RecoverQPath for Box<T> {
     fn to_ty(&self) -> Option<Box<Ty>> {
         T::to_ty(self)
     }
-    fn recovered(qself: Option<Box<QSelf>>, path: ast::Path) -> Self {
+    fn recovered(qself: Option<Box<QSelf>>, path: Box<ast::Path>) -> Self {
         Box::new(T::recovered(qself, path))
     }
 }
@@ -85,7 +85,7 @@ impl RecoverQPath for Ty {
     fn to_ty(&self) -> Option<Box<Ty>> {
         Some(Box::new(self.clone()))
     }
-    fn recovered(qself: Option<Box<QSelf>>, path: ast::Path) -> Self {
+    fn recovered(qself: Option<Box<QSelf>>, path: Box<ast::Path>) -> Self {
         Self {
             span: path.span,
             kind: TyKind::Path(qself, path),
@@ -100,7 +100,7 @@ impl RecoverQPath for Pat {
     fn to_ty(&self) -> Option<Box<Ty>> {
         self.to_ty()
     }
-    fn recovered(qself: Option<Box<QSelf>>, path: ast::Path) -> Self {
+    fn recovered(qself: Option<Box<QSelf>>, path: Box<ast::Path>) -> Self {
         Self {
             span: path.span,
             kind: PatKind::Path(qself, path),
@@ -114,7 +114,7 @@ impl RecoverQPath for Expr {
     fn to_ty(&self) -> Option<Box<Ty>> {
         self.to_ty()
     }
-    fn recovered(qself: Option<Box<QSelf>>, path: ast::Path) -> Self {
+    fn recovered(qself: Option<Box<QSelf>>, path: Box<ast::Path>) -> Self {
         Self {
             span: path.span,
             kind: ExprKind::Path(qself, path),
@@ -980,11 +980,11 @@ impl<'a> Parser<'a> {
             // }
             debug!(?maybe_struct_name, ?self.token);
             let mut snapshot = self.create_snapshot_for_diagnostic();
-            let path = Path {
+            let path = Box::new(Path {
                 segments: ThinVec::new(),
                 span: self.prev_token.span.shrink_to_lo(),
                 tokens: None,
-            };
+            });
             let struct_expr = snapshot.parse_expr_struct(None, path, false);
             let block_tail = self.parse_block_tail(lo, s, AttemptLocalParseRecovery::No);
             return Some(match (struct_expr, block_tail) {
@@ -1856,7 +1856,8 @@ impl<'a> Parser<'a> {
     ) -> PResult<'a, T> {
         self.expect(exp!(PathSep))?;
 
-        let mut path = ast::Path { segments: ThinVec::new(), span: DUMMY_SP, tokens: None };
+        let mut path =
+            Box::new(ast::Path { segments: ThinVec::new(), span: DUMMY_SP, tokens: None });
         self.parse_path_segments(&mut path.segments, T::PATH_STYLE, None)?;
         path.span = ty_span.to(self.prev_token.span);
 
@@ -2815,14 +2816,14 @@ impl<'a> Parser<'a> {
                                     PatKind::Ident(_, old_ident, _) => {
                                         let path = PatKind::Path(
                                             None,
-                                            Path {
+                                            Box::new(Path {
                                                 span: new_span,
                                                 segments: thin_vec![
                                                     PathSegment::from_ident(*old_ident),
                                                     PathSegment::from_ident(*ident),
                                                 ],
                                                 tokens: None,
-                                            },
+                                            }),
                                         );
                                         first_pat = self.mk_pat(new_span, path);
                                         show_sugg = true;
@@ -2832,7 +2833,11 @@ impl<'a> Parser<'a> {
                                         segments.push(PathSegment::from_ident(*ident));
                                         let path = PatKind::Path(
                                             old_qself.clone(),
-                                            Path { span: new_span, segments, tokens: None },
+                                            Box::new(Path {
+                                                span: new_span,
+                                                segments,
+                                                tokens: None,
+                                            }),
                                         );
                                         first_pat = self.mk_pat(new_span, path);
                                         show_sugg = true;

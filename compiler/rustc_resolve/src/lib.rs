@@ -166,7 +166,7 @@ struct ParentScope<'ra> {
     module: Module<'ra>,
     expansion: LocalExpnId,
     macro_rules: MacroRulesScopeRef<'ra>,
-    derives: &'ra [ast::Path],
+    derives: &'ra [Box<ast::Path>],
 }
 
 impl<'ra> ParentScope<'ra> {
@@ -1553,7 +1553,7 @@ pub struct ResolverArenas<'ra> {
     modules: TypedArena<ModuleData<'ra>>,
     imports: TypedArena<ImportData<'ra>>,
     name_resolutions: TypedArena<CmRefCell<NameResolution<'ra>>>,
-    ast_paths: TypedArena<ast::Path>,
+    ast_paths: TypedArena<Box<ast::Path>>, // njn: weird
     macros: TypedArena<Arc<SyntaxExtension>>,
     dropless: DroplessArena,
 }
@@ -1600,7 +1600,7 @@ impl<'ra> ResolverArenas<'ra> {
     fn alloc_macro_rules_decl(&'ra self, decl: MacroRulesDecl<'ra>) -> &'ra MacroRulesDecl<'ra> {
         self.dropless.alloc(decl)
     }
-    fn alloc_ast_paths(&'ra self, paths: &[ast::Path]) -> &'ra [ast::Path] {
+    fn alloc_ast_paths(&'ra self, paths: &[Box<ast::Path>]) -> &'ra [Box<ast::Path>] {
         self.ast_paths.alloc_from_iter(paths.iter().cloned())
     }
     fn alloc_macro(&'ra self, ext: SyntaxExtension) -> &'ra Arc<SyntaxExtension> {

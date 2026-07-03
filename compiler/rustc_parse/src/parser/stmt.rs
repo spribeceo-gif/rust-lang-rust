@@ -238,7 +238,12 @@ impl<'a> Parser<'a> {
 
     /// Parses a statement macro `mac!(args)` provided a `path` representing `mac`.
     /// At this point, the `!` token after the path has already been eaten.
-    fn parse_stmt_mac(&mut self, lo: Span, attrs: AttrVec, path: ast::Path) -> PResult<'a, Stmt> {
+    fn parse_stmt_mac(
+        &mut self,
+        lo: Span,
+        attrs: AttrVec,
+        path: Box<ast::Path>,
+    ) -> PResult<'a, Stmt> {
         let args = self.parse_delim_args()?;
         let hi = self.prev_token.span;
 

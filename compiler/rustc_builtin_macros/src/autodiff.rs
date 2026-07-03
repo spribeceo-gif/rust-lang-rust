@@ -630,7 +630,7 @@ mod llvm_enzyme {
             thin_vec![segment]
         };
 
-        let path = Path { span, segments, tokens: None };
+        let path = Box::new(Path { span, segments, tokens: None });
 
         ecx.expr_path(path)
     }

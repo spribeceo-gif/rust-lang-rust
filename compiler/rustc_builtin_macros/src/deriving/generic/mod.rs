@@ -1511,7 +1511,8 @@ impl<'a> TraitDef<'a> {
     fn create_struct_patterns(
         &self,
         cx: &ExtCtxt<'_>,
-        struct_path: ast::Path,
+        // njn: introduce Path::new()?
+        struct_path: Box<ast::Path>,
         struct_def: &'a VariantData,
         prefixes: &[String],
         by_ref: ByRef,

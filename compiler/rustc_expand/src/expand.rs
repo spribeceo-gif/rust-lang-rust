@@ -386,10 +386,10 @@ pub enum InvocationKind {
         pos: usize,
         item: Annotatable,
         /// Required for resolving derive helper attributes.
-        derives: Vec<ast::Path>,
+        derives: Vec<Box<ast::Path>>,
     },
     Derive {
-        path: ast::Path,
+        path: Box<ast::Path>,
         is_const: bool,
         item: Annotatable,
     },
@@ -2181,7 +2181,7 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
 
     fn collect_attr(
         &mut self,
-        (attr, pos, derives): (ast::Attribute, usize, Vec<ast::Path>),
+        (attr, pos, derives): (ast::Attribute, usize, Vec<Box<ast::Path>>),
         item: Annotatable,
         kind: AstFragmentKind,
     ) -> AstFragment {
@@ -2203,7 +2203,7 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
     fn take_first_attr(
         &self,
         item: &mut impl HasAttrs,
-    ) -> Option<(ast::Attribute, usize, Vec<ast::Path>)> {
+    ) -> Option<(ast::Attribute, usize, Vec<Box<ast::Path>>)> {
         let mut attr = None;
 
         let mut cfg_pos = None;
