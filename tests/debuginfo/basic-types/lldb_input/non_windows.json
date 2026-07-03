@@ -1,7 +1,7 @@
 {
  "bless_metadata": {
   "python_version": "3.14.5 (main, May 11 2026, 00:00:00) [GCC 16.1.1 20260501 (Red Hat 16.1.1-1)]",
-  "debugger_version": "lldb version 22.1.7",
+  "debugger_version": "lldb version 22.1.8",
   "feature_flags": "LLDBFeature.StaticFields|TypeRecognizers|Float128"
  },
  "types": {

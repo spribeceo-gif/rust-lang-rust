@@ -28,7 +28,7 @@ breakpoint, and contains a set of all of the variable names tested for that brea
 
 def check(var_name: str, breakpoint_idx: int, frame: lldb.SBFrame) -> Result:
     """`lldb-repr` pseudo-command entrypoint. Checks the variable against `INPUT_DATA` for the given
-    frame at the given breakpoint. Returns True if a
+    frame at the given breakpoint.
     """
 
     if BLESS:
