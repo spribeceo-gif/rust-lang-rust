@@ -171,7 +171,7 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
 
         let candidate = candidate_predicate.map_bound(|t| t.trait_ref);
 
-        let candidate = self.infcx.instantiate_binder_with_fresh_vars(
+        let candidate = self.infcx.instantiate_binder_with_fresh_vars_unnormalized(
             obligation.cause.span,
             BoundRegionConversionTime::HigherRankedType,
             candidate,
@@ -182,7 +182,7 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
             obligation.param_env,
             obligation.cause.clone(),
             obligation.recursion_depth + 1,
-            Unnormalized::new_wip(candidate),
+            candidate,
             &mut obligations,
         );
 
@@ -512,7 +512,7 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
         let unnormalized_upcast_trait_ref =
             supertraits.nth(index).expect("supertraits iterator no longer has as many elements");
 
-        let upcast_trait_ref = self.infcx.instantiate_binder_with_fresh_vars(
+        let upcast_trait_ref = self.infcx.instantiate_binder_with_fresh_vars_unnormalized(
             obligation.cause.span,
             BoundRegionConversionTime::HigherRankedType,
             unnormalized_upcast_trait_ref,
@@ -522,7 +522,7 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
             obligation.param_env,
             obligation.cause.clone(),
             obligation.recursion_depth + 1,
-            Unnormalized::new_wip(upcast_trait_ref),
+            upcast_trait_ref,
             &mut nested,
         );
 
@@ -602,7 +602,9 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
         let self_ty = self.infcx.shallow_resolve(placeholder_predicate.self_ty());
 
         let tcx = self.tcx();
-        let sig = self_ty.fn_sig(tcx);
+        let sig = self_ty.unnormalized_fn_sig(tcx);
+        let output_ty = sig.map(|sig| self.infcx.enter_forall_and_leak_universe(sig.output()));
+        let sig = sig.skip_normalization();
         let trait_ref = closure_trait_ref_and_return_type(
             tcx,
             obligation.predicate.def_id(),
@@ -617,13 +619,12 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
         let cause = obligation.derived_cause(ObligationCauseCode::BuiltinDerived);
 
         // Confirm the `type Output: Sized;` bound that is present on `FnOnce`
-        let output_ty = self.infcx.enter_forall_and_leak_universe(sig.output());
         let output_ty = normalize_with_depth_to(
             self,
             obligation.param_env,
             cause.clone(),
             obligation.recursion_depth,
-            Unnormalized::new_wip(output_ty),
+            output_ty,
             &mut nested,
         );
         let tr = ty::TraitRef::new(

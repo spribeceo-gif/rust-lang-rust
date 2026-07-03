@@ -395,13 +395,16 @@ pub(super) fn opt_normalize_projection_term<'a, 'b, 'tcx>(
                     param_env,
                     cause,
                     depth + 1,
-                    ty::Unnormalized::new_wip(projected_term),
+                    projected_term,
                     &mut projected_obligations,
                 );
 
                 Normalized { value: normalized_ty, obligations: projected_obligations }
             } else {
-                Normalized { value: projected_term, obligations: projected_obligations }
+                Normalized {
+                    value: projected_term.skip_normalization(),
+                    obligations: projected_obligations,
+                }
             };
 
             let mut deduped = SsoHashSet::with_capacity(result.obligations.len());
@@ -651,7 +654,7 @@ enum Projected<'tcx> {
 }
 
 struct Progress<'tcx> {
-    term: ty::Term<'tcx>,
+    term: ty::Unnormalized<'tcx, ty::Term<'tcx>>,
     obligations: PredicateObligations<'tcx>,
 }
 
@@ -666,7 +669,10 @@ impl<'tcx> Progress<'tcx> {
         } else {
             ty::Const::new_error(tcx, guar).into()
         };
-        Progress { term: err_term, obligations: PredicateObligations::new() }
+        Progress {
+            term: ty::Unnormalized::dummy(err_term),
+            obligations: PredicateObligations::new(),
+        }
     }
 
     fn with_addl_obligations(mut self, mut obligations: PredicateObligations<'tcx>) -> Self {
@@ -1338,13 +1344,13 @@ fn confirm_coroutine_candidate<'cx, 'tcx>(
             "expected coroutine self type for built-in coroutine candidate, found {self_ty}"
         )
     };
-    let coroutine_sig = args.as_coroutine().sig();
+    let coroutine_sig = args.as_coroutine().unnormalized_sig();
     let Normalized { value: coroutine_sig, obligations } = normalize_with_depth(
         selcx,
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        ty::Unnormalized::new_wip(coroutine_sig),
+        coroutine_sig,
     );
 
     debug!(?obligation, ?coroutine_sig, ?obligations, "confirm_coroutine_candidate");
@@ -1394,13 +1400,13 @@ fn confirm_future_candidate<'cx, 'tcx>(
             "expected coroutine self type for built-in async future candidate, found {self_ty}"
         )
     };
-    let coroutine_sig = args.as_coroutine().sig();
+    let coroutine_sig = args.as_coroutine().unnormalized_sig();
     let Normalized { value: coroutine_sig, obligations } = normalize_with_depth(
         selcx,
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        ty::Unnormalized::new_wip(coroutine_sig),
+        coroutine_sig,
     );
 
     debug!(?obligation, ?coroutine_sig, ?obligations, "confirm_future_candidate");
@@ -1439,13 +1445,13 @@ fn confirm_iterator_candidate<'cx, 'tcx>(
     let ty::Coroutine(_, args) = self_ty.kind() else {
         unreachable!("expected coroutine self type for built-in gen candidate, found {self_ty}")
     };
-    let gen_sig = args.as_coroutine().sig();
+    let gen_sig = args.as_coroutine().unnormalized_sig();
     let Normalized { value: gen_sig, obligations } = normalize_with_depth(
         selcx,
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        ty::Unnormalized::new_wip(gen_sig),
+        gen_sig,
     );
 
     debug!(?obligation, ?gen_sig, ?obligations, "confirm_iterator_candidate");
@@ -1484,13 +1490,13 @@ fn confirm_async_iterator_candidate<'cx, 'tcx>(
     else {
         unreachable!()
     };
-    let gen_sig = args.as_coroutine().sig();
+    let gen_sig = args.as_coroutine().unnormalized_sig();
     let Normalized { value: gen_sig, obligations } = normalize_with_depth(
         selcx,
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        ty::Unnormalized::new_wip(gen_sig),
+        gen_sig,
     );
 
     debug!(?obligation, ?gen_sig, ?obligations, "confirm_async_iterator_candidate");
@@ -1618,13 +1624,13 @@ fn confirm_fn_pointer_candidate<'cx, 'tcx>(
 ) -> Progress<'tcx> {
     let tcx = selcx.tcx();
     let fn_type = selcx.infcx.shallow_resolve(obligation.predicate.self_ty());
-    let sig = fn_type.fn_sig(tcx);
+    let sig = fn_type.unnormalized_fn_sig(tcx);
     let Normalized { value: sig, obligations } = normalize_with_depth(
         selcx,
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        ty::Unnormalized::new_wip(sig),
+        sig,
     );
 
     confirm_callable_candidate(selcx, obligation, sig, util::TupleArgumentsFlag::Yes)
@@ -1640,7 +1646,7 @@ fn confirm_closure_candidate<'cx, 'tcx>(
     let tcx = selcx.tcx();
     let self_ty = selcx.infcx.shallow_resolve(obligation.predicate.self_ty());
     let closure_sig = match *self_ty.kind() {
-        ty::Closure(_, args) => args.as_closure().sig(),
+        ty::Closure(_, args) => args.as_closure().unnormalized_sig(),
 
         // Construct a "normal" `FnOnce` signature for coroutine-closure. This is
         // basically duplicated with the `AsyncFnOnce::CallOnce` confirmation, but
@@ -1648,49 +1654,51 @@ fn confirm_closure_candidate<'cx, 'tcx>(
         ty::CoroutineClosure(def_id, args) => {
             let args = args.as_coroutine_closure();
             let kind_ty = args.kind_ty();
-            args.coroutine_closure_sig().map_bound(|sig| {
-                // If we know the kind and upvars, use that directly.
-                // Otherwise, defer to `AsyncFnKindHelper::Upvars` to delay
-                // the projection, like the `AsyncFn*` traits do.
-                let output_ty = if let Some(_) = kind_ty.to_opt_closure_kind()
+            args.unnormalized_coroutine_closure_sig().map(|sig| {
+                sig.map_bound(|sig| {
+                    // If we know the kind and upvars, use that directly.
+                    // Otherwise, defer to `AsyncFnKindHelper::Upvars` to delay
+                    // the projection, like the `AsyncFn*` traits do.
+                    let output_ty = if let Some(_) = kind_ty.to_opt_closure_kind()
                     // Fall back to projection if upvars aren't constrained
                     && !args.tupled_upvars_ty().is_ty_var()
-                {
-                    sig.to_coroutine_given_kind_and_upvars(
-                        tcx,
-                        args.parent_args(),
-                        tcx.coroutine_for_closure(def_id),
-                        ty::ClosureKind::FnOnce,
-                        tcx.lifetimes.re_static,
-                        args.tupled_upvars_ty(),
-                        args.coroutine_captures_by_ref_ty(),
-                    )
-                } else {
-                    let upvars_projection_def_id =
-                        tcx.require_lang_item(LangItem::AsyncFnKindUpvars, obligation.cause.span);
-                    let tupled_upvars_ty = Ty::new_projection(
-                        tcx,
-                        ty::IsRigid::No,
-                        upvars_projection_def_id,
-                        [
-                            ty::GenericArg::from(kind_ty),
-                            Ty::from_closure_kind(tcx, ty::ClosureKind::FnOnce).into(),
-                            tcx.lifetimes.re_static.into(),
-                            sig.tupled_inputs_ty.into(),
-                            args.tupled_upvars_ty().into(),
-                            args.coroutine_captures_by_ref_ty().into(),
-                        ],
-                    );
-                    sig.to_coroutine(
-                        tcx,
-                        args.parent_args(),
-                        Ty::from_closure_kind(tcx, ty::ClosureKind::FnOnce),
-                        tcx.coroutine_for_closure(def_id),
-                        tupled_upvars_ty,
-                    )
-                };
+                    {
+                        sig.to_coroutine_given_kind_and_upvars(
+                            tcx,
+                            args.parent_args(),
+                            tcx.coroutine_for_closure(def_id),
+                            ty::ClosureKind::FnOnce,
+                            tcx.lifetimes.re_static,
+                            args.tupled_upvars_ty(),
+                            args.coroutine_captures_by_ref_ty(),
+                        )
+                    } else {
+                        let upvars_projection_def_id = tcx
+                            .require_lang_item(LangItem::AsyncFnKindUpvars, obligation.cause.span);
+                        let tupled_upvars_ty = Ty::new_projection(
+                            tcx,
+                            ty::IsRigid::No,
+                            upvars_projection_def_id,
+                            [
+                                ty::GenericArg::from(kind_ty),
+                                Ty::from_closure_kind(tcx, ty::ClosureKind::FnOnce).into(),
+                                tcx.lifetimes.re_static.into(),
+                                sig.tupled_inputs_ty.into(),
+                                args.tupled_upvars_ty().into(),
+                                args.coroutine_captures_by_ref_ty().into(),
+                            ],
+                        );
+                        sig.to_coroutine(
+                            tcx,
+                            args.parent_args(),
+                            Ty::from_closure_kind(tcx, ty::ClosureKind::FnOnce),
+                            tcx.coroutine_for_closure(def_id),
+                            tupled_upvars_ty,
+                        )
+                    };
 
-                tcx.mk_fn_sig([sig.tupled_inputs_ty], output_ty, sig.fn_sig_kind)
+                    tcx.mk_fn_sig([sig.tupled_inputs_ty], output_ty, sig.fn_sig_kind)
+                })
             })
         }
 
@@ -1704,7 +1712,7 @@ fn confirm_closure_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        ty::Unnormalized::new_wip(closure_sig),
+        closure_sig,
     );
 
     debug!(?obligation, ?closure_sig, ?obligations, "confirm_closure_candidate");
@@ -1954,13 +1962,13 @@ fn confirm_param_env_candidate<'cx, 'tcx>(
     let cause = &obligation.cause;
     let param_env = obligation.param_env;
 
-    let cache_entry = infcx.instantiate_binder_with_fresh_vars(
+    let cache_entry = infcx.instantiate_binder_with_fresh_vars_unnormalized(
         cause.span,
         BoundRegionConversionTime::HigherRankedType,
         poly_cache_entry,
     );
 
-    let cache_projection = cache_entry.projection_term;
+    let cache_projection = cache_entry.map(|entry| entry.projection_term);
     let mut nested_obligations = PredicateObligations::new();
     let obligation_projection = obligation.predicate;
     let obligation_projection = ensure_sufficient_stack(|| {
@@ -1980,12 +1988,12 @@ fn confirm_param_env_candidate<'cx, 'tcx>(
                 obligation.param_env,
                 obligation.cause.clone(),
                 obligation.recursion_depth + 1,
-                ty::Unnormalized::new_wip(cache_projection),
+                cache_projection,
                 &mut nested_obligations,
             )
         })
     } else {
-        cache_projection
+        cache_projection.skip_normalization()
     };
 
     debug!(?cache_projection, ?obligation_projection);
@@ -1998,7 +2006,7 @@ fn confirm_param_env_candidate<'cx, 'tcx>(
         Ok(InferOk { value: _, obligations }) => {
             nested_obligations.extend(obligations);
             assoc_term_own_obligations(selcx, obligation, &mut nested_obligations);
-            Progress { term: cache_entry.term, obligations: nested_obligations }
+            Progress { term: cache_entry.map(|entry| entry.term), obligations: nested_obligations }
         }
         Err(e) => {
             let msg = format!(
@@ -2006,7 +2014,10 @@ fn confirm_param_env_candidate<'cx, 'tcx>(
             );
             debug!("confirm_param_env_candidate: {}", msg);
             let err = Ty::new_error_with_message(infcx.tcx, obligation.cause.span, msg);
-            Progress { term: err.into(), obligations: PredicateObligations::new() }
+            Progress {
+                term: ty::Unnormalized::dummy(err.into()),
+                obligations: PredicateObligations::new(),
+            }
         }
     }
 }
@@ -2055,11 +2066,11 @@ fn confirm_impl_candidate<'cx, 'tcx>(
             return Ok(Projected::NoProgress(obligation.predicate.to_term(tcx, ty::IsRigid::No)));
         } else {
             return Ok(Projected::Progress(Progress {
-                term: if obligation.predicate.kind.is_type() {
+                term: ty::Unnormalized::dummy(if obligation.predicate.kind.is_type() {
                     Ty::new_misc_error(tcx).into()
                 } else {
                     ty::Const::new_misc_error(tcx).into()
-                },
+                }),
                 obligations: nested,
             }));
         }
@@ -2088,17 +2099,18 @@ fn confirm_impl_candidate<'cx, 'tcx>(
         } else {
             ty::Const::new_error_with_message(tcx, span, msg).into()
         };
-        Progress { term: err, obligations: nested }
+        Progress { term: ty::Unnormalized::dummy(err), obligations: nested }
     } else {
         assoc_term_own_obligations(selcx, obligation, &mut nested);
-        let instantiated_term: Term<'tcx> = term.instantiate(tcx, args).skip_norm_wip();
+        let instantiated_term = term.instantiate(tcx, args);
+        let term_for_obligation = instantiated_term.skip_normalization();
         push_const_arg_has_type_obligation(
             tcx,
             &mut nested,
             &obligation.cause,
             obligation.recursion_depth + 1,
             obligation.param_env,
-            instantiated_term,
+            term_for_obligation,
             assoc_term.item.def_id,
             args,
         );

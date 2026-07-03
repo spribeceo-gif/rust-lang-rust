@@ -1716,7 +1716,7 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
             return Err(());
         }
 
-        let trait_bound = self.infcx.instantiate_binder_with_fresh_vars(
+        let trait_bound = self.infcx.instantiate_binder_with_fresh_vars_unnormalized(
             obligation.cause.span,
             HigherRankedType,
             trait_bound,
@@ -1727,7 +1727,7 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
                 obligation.param_env,
                 obligation.cause.clone(),
                 obligation.recursion_depth + 1,
-                Unnormalized::new_wip(trait_bound),
+                trait_bound,
             )
         });
         self.infcx
@@ -1774,11 +1774,12 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
         debug_assert_eq!(def_id, env_predicate.item_def_id());
 
         let mut nested_obligations = PredicateObligations::new();
-        let infer_predicate = self.infcx.instantiate_binder_with_fresh_vars(
+        let infer_predicate = self.infcx.instantiate_binder_with_fresh_vars_unnormalized(
             obligation.cause.span,
             BoundRegionConversionTime::HigherRankedType,
             env_predicate,
         );
+        let infer_projection = infer_predicate.map(|predicate| predicate.projection_term);
         let infer_projection = if potentially_unnormalized_candidates {
             ensure_sufficient_stack(|| {
                 normalize_with_depth_to(
@@ -1786,12 +1787,12 @@ impl<'cx, 'tcx> SelectionContext<'cx, 'tcx> {
                     obligation.param_env,
                     obligation.cause.clone(),
                     obligation.recursion_depth + 1,
-                    Unnormalized::new_wip(infer_predicate.projection_term),
+                    infer_projection,
                     &mut nested_obligations,
                 )
             })
         } else {
-            infer_predicate.projection_term
+            infer_projection.skip_normalization()
         };
 
         let is_match = self
