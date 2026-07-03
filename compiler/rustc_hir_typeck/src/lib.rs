@@ -482,6 +482,7 @@ fn report_unexpected_variant_res(
     tcx: TyCtxt<'_>,
     res: Res,
     expr: Option<&hir::Expr<'_>>,
+    sub_pats: Option<&[hir::Pat<'_>]>,
     qpath: &hir::QPath<'_>,
     span: Span,
     err_code: ErrCode,
@@ -563,17 +564,36 @@ fn report_unexpected_variant_res(
             let (msg, sugg) = if fields.is_empty() {
                 ("use the struct variant pattern syntax".to_string(), " {}".to_string())
             } else {
-                let msg = format!(
-                    "the struct variant's field{s} {are} being ignored",
-                    s = pluralize!(fields.len()),
-                    are = pluralize!("is", fields.len())
-                );
-                let fields = fields
+                let msg = if sub_pats.is_some() {
+                    "add the names to match a struct variant's fields".to_string()
+                } else {
+                    format!(
+                        "the struct variant's field{s} {are} being ignored",
+                        s = pluralize!(fields.len()),
+                        are = pluralize!("is", fields.len())
+                    )
+                };
+                let fields_sugg = fields
                     .iter()
-                    .map(|field| format!("{}: _", field.ident(tcx)))
+                    .enumerate()
+                    .map(|(i, field)| {
+                        let field_name = field.ident(tcx);
+                        if let Some(pats) = sub_pats
+                            && let Some(user_pat) = pats.get(i)
+                        {
+                            let pat_snippet = tcx
+                                .sess
+                                .source_map()
+                                .span_to_snippet(user_pat.span)
+                                .unwrap_or_else(|_| "_".to_string());
+                            format!("{field_name}: {pat_snippet}")
+                        } else {
+                            format!("{field_name}: _")
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
-                let sugg = format!(" {{ {} }}", fields);
+                let sugg = format!(" {{ {} }}", fields_sugg);
                 (msg, sugg)
             };
 

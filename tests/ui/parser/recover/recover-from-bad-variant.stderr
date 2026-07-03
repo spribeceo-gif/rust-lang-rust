@@ -21,10 +21,10 @@ error[E0164]: expected tuple struct or tuple variant, found struct variant `Enum
 LL |         Enum::Foo(a, b) => {}
    |         ^^^^^^^^^^^^^^^ not a tuple struct or tuple variant
    |
-help: the struct variant's fields are being ignored
+help: add the names to match a struct variant's fields
    |
 LL -         Enum::Foo(a, b) => {}
-LL +         Enum::Foo { a: _, b: _ } => {}
+LL +         Enum::Foo { a: a, b: b } => {}
    |
 
 error[E0769]: tuple variant `Enum::Bar` written as struct variant
