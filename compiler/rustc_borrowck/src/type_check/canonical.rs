@@ -205,7 +205,7 @@ impl<'a, 'tcx> TypeChecker<'a, 'tcx> {
         self.fully_perform_op(
             location.to_locations(),
             ConstraintCategory::Boring,
-            self.infcx.param_env.and(type_op::normalize::DeeplyNormalize { value }),
+            self.infcx.param_env.and(type_op::normalize::Normalize { value }),
         )
     }
 

@@ -5,7 +5,7 @@ use rustc_infer::infer::canonical::QueryRegionConstraints;
 use rustc_infer::infer::outlives;
 use rustc_infer::infer::outlives::env::RegionBoundPairs;
 use rustc_infer::infer::region_constraints::GenericKind;
-use rustc_infer::traits::query::type_op::DeeplyNormalize;
+use rustc_infer::traits::query::type_op::Normalize;
 use rustc_middle::mir::ConstraintCategory;
 use rustc_middle::traits::query::OutlivesBound;
 use rustc_middle::ty::{self, RegionVid, Ty, TypeVisitableExt};
@@ -244,7 +244,7 @@ impl<'tcx> UniversalRegionRelationsBuilder<'_, 'tcx> {
             }
             let TypeOpOutput { output: norm_ty, constraints: constraints_normalize, .. } = self
                 .infcx
-                .fully_perform(DeeplyNormalize { value: ty::Unnormalized::new_wip(ty) }, span)
+                .fully_perform(Normalize { value: ty::Unnormalized::new_wip(ty) }, span)
                 .unwrap_or_else(|guar| TypeOpOutput {
                     output: Ty::new_error(self.infcx.tcx, guar),
                     constraints: None,
@@ -300,7 +300,7 @@ impl<'tcx> UniversalRegionRelationsBuilder<'_, 'tcx> {
             for &(ty, _) in tcx.assumed_wf_types(tcx.local_parent(defining_ty_def_id)) {
                 let result: Result<_, ErrorGuaranteed> = self
                     .infcx
-                    .fully_perform(DeeplyNormalize { value: ty::Unnormalized::new_wip(ty) }, span);
+                    .fully_perform(Normalize { value: ty::Unnormalized::new_wip(ty) }, span);
                 let Ok(TypeOpOutput { output: norm_ty, constraints: c, .. }) = result else {
                     continue;
                 };
@@ -351,7 +351,7 @@ impl<'tcx> UniversalRegionRelationsBuilder<'_, 'tcx> {
         if self.infcx.next_trait_solver() {
             match self
                 .infcx
-                .fully_perform(DeeplyNormalize { value: ty::Unnormalized::new_wip(outlives) }, span)
+                .fully_perform(Normalize { value: ty::Unnormalized::new_wip(outlives) }, span)
             {
                 Ok(TypeOpOutput {
                     output: normalized_outlives,
