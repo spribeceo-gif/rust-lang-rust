@@ -98,8 +98,10 @@ def execute_command(command_interpreter: lldb.SBCommandInterpreter, command: str
                 print_debug(
                     "registering breakpoint callback, id = " + str(breakpoint_id)
                 )
-                callback_command = f"breakpoint command add -s python {str(breakpoint_id)} -o \
+                callback_command = (
+                    f"breakpoint command add -s python {str(breakpoint_id)} -o \
 'import lldb_batchmode; lldb_batchmode.runner.breakpoint_callback'"
+                )
 
                 command_interpreter.HandleCommand(callback_command, res)
                 if res.Succeeded():
@@ -224,18 +226,14 @@ def main():
 
     # Create a target from a file and arch
     print("Creating a target for '%s'" % target_path)
-    target_error = lldb.SBError()
-    target: lldb.SBTarget = debugger.CreateTarget(
-        target_path, None, None, True, target_error
+
+    target: lldb.SBTarget = debugger.CreateTargetWithFileAndTargetTriple(
+        target_path, lldb.SBPlatform.GetHostPlatform().GetTriple()
     )
 
-    if not target:
+    if not target or not target.IsValid():
         print(
-            "Could not create debugging target '"
-            + target_path
-            + "': "
-            + str(target_error)
-            + ". Aborting.",
+            "Could not create debugging target '" + target_path + ". Aborting.",
             file=sys.stderr,
         )
         sys.exit(1)
