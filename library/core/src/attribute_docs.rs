@@ -228,7 +228,9 @@ mod cfg_attribute {}
 /// ```rust
 /// #[cfg_attr(all(feature = "system", feature = "disk"),
 /// doc = "This module is only accessible when both `system` and `disk` are enabled")]
-/// mod my_module { ... }
+/// mod my_module {
+///     // ...
+/// }
 /// ```
 ///
 /// For more information, see the Reference on [the `cfg_attr` attribute].
@@ -514,7 +516,7 @@ mod expect_attribute {}
 ///
 /// The `should_panic` attribute may only be applied to functions annotated with the test attribute.
 ///
-/// ```rust
+/// ```rust,no_run
 /// #[test]
 /// fn test_add() {
 ///     assert_eq!(2 + 3, 5); // This test passes.
