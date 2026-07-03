@@ -20,6 +20,7 @@ import sys
 import threading
 import re
 import time
+import traceback
 
 
 try:
@@ -234,7 +235,6 @@ def main():
     if not target or not target.IsValid():
         print(
             "Could not create debugging target '" + target_path + ". Aborting.",
-            file=sys.stderr,
         )
         sys.exit(1)
 
@@ -288,16 +288,15 @@ def main():
                 execute_command(command_interpreter, command)
 
     except IOError as e:
-        print("Could not read debugging script '%s'." % script_path, file=sys.stderr)
-        print(e, file=sys.stderr)
-        print("Aborting.", file=sys.stderr)
+        print("Could not read debugging script '%s'." % script_path)
+        for line in traceback.format_exception(e):
+            print(line)
+        print("Aborting.")
         # Returning status codes using `sys.exit` doesn't work since we're in an LLDB managed python
         # instance. This command sets the exit code but *does not* kill LLDB, the debugee process,
         # or the SBDebugger object.
         debugger.HandleCommand("quit 1")
     except Exception as e:
-        import traceback
-
         for line in traceback.format_exception(e):
             print(line)
             debugger.HandleCommand("quit 1")
