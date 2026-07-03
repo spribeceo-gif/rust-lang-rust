@@ -395,7 +395,7 @@ pub(super) fn opt_normalize_projection_term<'a, 'b, 'tcx>(
                     param_env,
                     cause,
                     depth + 1,
-                    projected_term,
+                    ty::Unnormalized::new_wip(projected_term),
                     &mut projected_obligations,
                 );
 
@@ -551,7 +551,7 @@ pub fn normalize_inherent_projection<'a, 'b, 'tcx>(
             param_env,
             cause.clone(),
             depth + 1,
-            predicate.skip_norm_wip(),
+            predicate,
             obligations,
         );
 
@@ -574,10 +574,17 @@ pub fn normalize_inherent_projection<'a, 'b, 'tcx>(
         ));
     }
 
-    let term: Term<'tcx> = if alias_term.kind.is_type() {
-        tcx.type_of(def_id).instantiate(tcx, args).skip_norm_wip().into()
+    let term: ty::Unnormalized<'tcx, Term<'tcx>> = if alias_term.kind.is_type() {
+        tcx.type_of(def_id).instantiate(tcx, args).map(Into::into)
     } else {
-        tcx.const_of_item(def_id).instantiate(tcx, args).skip_norm_wip().into()
+        tcx.const_of_item(def_id).instantiate(tcx, args).map(Into::into)
+    };
+
+    let term = selcx.infcx.resolve_vars_if_possible(term);
+    let term = if term.has_aliases() {
+        normalize_with_depth_to(selcx, param_env, cause.clone(), depth + 1, term, obligations)
+    } else {
+        term.skip_normalization()
     };
 
     push_const_arg_has_type_obligation(
@@ -590,12 +597,6 @@ pub fn normalize_inherent_projection<'a, 'b, 'tcx>(
         def_id,
         args,
     );
-
-    let mut term = selcx.infcx.resolve_vars_if_possible(term);
-    if term.has_aliases() {
-        term =
-            normalize_with_depth_to(selcx, param_env, cause.clone(), depth + 1, term, obligations);
-    }
 
     term
 }
@@ -615,31 +616,21 @@ pub fn compute_inherent_assoc_term_args<'a, 'b, 'tcx>(
     let impl_def_id = tcx.parent(alias_def_id);
     let impl_args = selcx.infcx.fresh_args_for_item(cause.span, impl_def_id);
 
-    let mut impl_ty = tcx.type_of(impl_def_id).instantiate(tcx, impl_args).skip_norm_wip();
-    if !selcx.infcx.next_trait_solver() {
-        impl_ty = normalize_with_depth_to(
-            selcx,
-            param_env,
-            cause.clone(),
-            depth + 1,
-            impl_ty,
-            obligations,
-        );
-    }
+    let impl_ty = tcx.type_of(impl_def_id).instantiate(tcx, impl_args);
+    let impl_ty = if !selcx.infcx.next_trait_solver() {
+        normalize_with_depth_to(selcx, param_env, cause.clone(), depth + 1, impl_ty, obligations)
+    } else {
+        impl_ty.skip_normalization()
+    };
 
     // Infer the generic parameters of the impl by unifying the
     // impl type with the self type of the projection.
-    let mut self_ty = alias_term.self_ty();
-    if !selcx.infcx.next_trait_solver() {
-        self_ty = normalize_with_depth_to(
-            selcx,
-            param_env,
-            cause.clone(),
-            depth + 1,
-            self_ty,
-            obligations,
-        );
-    }
+    let self_ty = ty::Unnormalized::dummy(alias_term.self_ty());
+    let self_ty = if !selcx.infcx.next_trait_solver() {
+        normalize_with_depth_to(selcx, param_env, cause.clone(), depth + 1, self_ty, obligations)
+    } else {
+        self_ty.skip_normalization()
+    };
 
     match selcx.infcx.at(&cause, param_env).eq(DefineOpaqueTypes::Yes, impl_ty, self_ty) {
         Ok(mut ok) => obligations.append(&mut ok.obligations),
@@ -1103,14 +1094,15 @@ fn assemble_candidates_from_impls<'cx, 'tcx>(
                             |ty| {
                                 // We throw away any obligations we get from this, since we normalize
                                 // and confirm these obligations once again during confirmation
-                                normalize_with_depth(
+                                let mut obligations = PredicateObligations::new();
+                                normalize_with_depth_to(
                                     selcx,
                                     obligation.param_env,
                                     obligation.cause.clone(),
                                     obligation.recursion_depth + 1,
-                                    ty.skip_norm_wip(),
+                                    ty,
+                                    &mut obligations,
                                 )
-                                .value
                             },
                             || {},
                         );
@@ -1352,7 +1344,7 @@ fn confirm_coroutine_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        coroutine_sig,
+        ty::Unnormalized::new_wip(coroutine_sig),
     );
 
     debug!(?obligation, ?coroutine_sig, ?obligations, "confirm_coroutine_candidate");
@@ -1408,7 +1400,7 @@ fn confirm_future_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        coroutine_sig,
+        ty::Unnormalized::new_wip(coroutine_sig),
     );
 
     debug!(?obligation, ?coroutine_sig, ?obligations, "confirm_future_candidate");
@@ -1453,7 +1445,7 @@ fn confirm_iterator_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        gen_sig,
+        ty::Unnormalized::new_wip(gen_sig),
     );
 
     debug!(?obligation, ?gen_sig, ?obligations, "confirm_iterator_candidate");
@@ -1498,7 +1490,7 @@ fn confirm_async_iterator_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        gen_sig,
+        ty::Unnormalized::new_wip(gen_sig),
     );
 
     debug!(?obligation, ?gen_sig, ?obligations, "confirm_async_iterator_candidate");
@@ -1563,7 +1555,7 @@ fn confirm_builtin_candidate<'cx, 'tcx>(
                 obligation.param_env,
                 obligation.cause.clone(),
                 obligation.recursion_depth + 1,
-                ty.skip_norm_wip(),
+                ty,
                 &mut obligations,
             )
         };
@@ -1632,7 +1624,7 @@ fn confirm_fn_pointer_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        sig,
+        ty::Unnormalized::new_wip(sig),
     );
 
     confirm_callable_candidate(selcx, obligation, sig, util::TupleArgumentsFlag::Yes)
@@ -1712,7 +1704,7 @@ fn confirm_closure_candidate<'cx, 'tcx>(
         obligation.param_env,
         obligation.cause.clone(),
         obligation.recursion_depth + 1,
-        closure_sig,
+        ty::Unnormalized::new_wip(closure_sig),
     );
 
     debug!(?obligation, ?closure_sig, ?obligations, "confirm_closure_candidate");
@@ -1977,7 +1969,7 @@ fn confirm_param_env_candidate<'cx, 'tcx>(
             obligation.param_env,
             obligation.cause.clone(),
             obligation.recursion_depth + 1,
-            obligation_projection,
+            ty::Unnormalized::new_wip(obligation_projection),
             &mut nested_obligations,
         )
     });
@@ -1988,7 +1980,7 @@ fn confirm_param_env_candidate<'cx, 'tcx>(
                 obligation.param_env,
                 obligation.cause.clone(),
                 obligation.recursion_depth + 1,
-                cache_projection,
+                ty::Unnormalized::new_wip(cache_projection),
                 &mut nested_obligations,
             )
         })
@@ -2135,7 +2127,7 @@ fn assoc_term_own_obligations<'cx, 'tcx>(
             obligation.param_env,
             obligation.cause.clone(),
             obligation.recursion_depth + 1,
-            predicate.skip_norm_wip(),
+            predicate,
             nested,
         );
 

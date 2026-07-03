@@ -279,6 +279,8 @@ impl<'a, 'tcx> ConstraintConversion<'a, 'tcx> {
         self.constraints.type_tests.push(type_test);
     }
 
+    // FIXME(trait-refactor-initiative#260): This function needs to
+    // be removed.
     fn normalize_and_add_type_outlives_constraints(
         &self,
         ty: Ty<'tcx>,
@@ -287,7 +289,10 @@ impl<'a, 'tcx> ConstraintConversion<'a, 'tcx> {
             ConstraintCategory<'tcx>,
         )>,
     ) -> Ty<'tcx> {
-        match self.infcx.fully_perform(DeeplyNormalize { value: ty }, self.span) {
+        match self
+            .infcx
+            .fully_perform(DeeplyNormalize { value: ty::Unnormalized::new_wip(ty) }, self.span)
+        {
             Ok(TypeOpOutput { output: ty, constraints, .. }) => {
                 // FIXME(higher_ranked_auto): What should we do with the assumptions here?
                 if let Some(QueryRegionConstraints { constraints, assumptions: _ }) = constraints {
