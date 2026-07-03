@@ -33,13 +33,11 @@ def print_error(error_source: str, message: str):
 def format_mismatch(label: str, got: Optional[Any], expected: Optional[Any]) -> str:
     match got, expected:
         case None, e:
-            return f"{label} not found, expected: '{e}'"
+            return f"{label} not found, expected: {e}"
         case g, None:
             return f"{label} '{g}' found when none was expected."
         case _:
-            return (
-                f"{label} does not match.\n    Expected: '{expected}'\n    Got: '{got}'"
-            )
+            return f"{label} does not match.\n    Expected: {expected}\n    Got: {got}"
 
 
 def print_mismatch(
@@ -301,7 +299,11 @@ class Type:
             )
 
         if result == Result.Mismatch and provider_ok:
-            print_error(error_source, "It appears the type changes do")
+            print_error(
+                error_source,
+                "It appears these changes do not affect the type's providers. Consider rerunning \
+with the `--bless` option",
+            )
 
         return result
 

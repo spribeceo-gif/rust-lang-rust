@@ -99,10 +99,8 @@ def execute_command(command_interpreter: lldb.SBCommandInterpreter, command: str
                 print_debug(
                     "registering breakpoint callback, id = " + str(breakpoint_id)
                 )
-                callback_command = (
-                    f"breakpoint command add -s python {str(breakpoint_id)} -o \
+                callback_command = f"breakpoint command add -s python {str(breakpoint_id)} -o \
 'import lldb_batchmode; lldb_batchmode.runner.breakpoint_callback'"
-                )
 
                 command_interpreter.HandleCommand(callback_command, res)
                 if res.Succeeded():
@@ -289,17 +287,15 @@ def main():
 
     except IOError as e:
         print("Could not read debugging script '%s'." % script_path)
-        for line in traceback.format_exception(e):
-            print(line)
+        traceback.print_exception(e, file=sys.stdout)
         print("Aborting.")
         # Returning status codes using `sys.exit` doesn't work since we're in an LLDB managed python
         # instance. This command sets the exit code but *does not* kill LLDB, the debugee process,
         # or the SBDebugger object.
         debugger.HandleCommand("quit 1")
     except Exception as e:
-        for line in traceback.format_exception(e):
-            print(line)
-            debugger.HandleCommand("quit 1")
+        traceback.print_exception(e, file=sys.stdout)
+        debugger.HandleCommand("quit 1")
     else:  # Executes if the `try` block throws no exceptions.
         if repr_cmd_run:
             # We save importing these until we actually see a repr command. This prevents us

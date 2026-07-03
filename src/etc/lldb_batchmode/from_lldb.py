@@ -270,7 +270,12 @@ def bless_variable(
         # FIXME (todo) error handling
         raise Exception(f"<bless error: Cannot find variable {var_name}>")
 
-    if len(target_data.breakpoints) <= breakpoint_idx:
+    # HACK it's obviously not ideal to output empty breakpoints, but it will be somewhat rare for it
+    # to happen (you would need a breakpoint with repr -> breakpoint without repr -> breakpoint
+    # with repr). In the more common case (e.g. 1 breakpoint, sequential breakpoints all with repr
+    # commands), this saves a lot more space than converting all TargetData.breakpoints to
+    # `dict[int,...]`
+    while len(target_data.breakpoints) <= breakpoint_idx:
         target_data.breakpoints.append({})
 
     var_data = variable_from_lldb(valobj)

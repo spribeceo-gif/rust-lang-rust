@@ -7,6 +7,7 @@ Checks *do not* stop after the first encountered error. Some redundant informati
 """
 
 from typing import Any
+import traceback
 
 import lldb
 from .common import (
@@ -45,7 +46,17 @@ def check(var_name: str, breakpoint_idx: int, frame: lldb.SBFrame) -> Result:
 
     var = variable_from_lldb(valobj)
 
-    expected = INPUT_DATA.breakpoints[breakpoint_idx][var_name]
+    try:
+        expected = INPUT_DATA.breakpoints[breakpoint_idx][var_name]
+    except IndexError:
+        print_error("INPUT_DATA", f"No data found for breakpoint #{breakpoint_idx}")
+        return Result.Mismatch
+    except KeyError:
+        print_error(
+            "INPUT_DATA",
+            f"No data found for var '{var_name}' at breakpoint #{breakpoint_idx}",
+        )
+        return Result.Mismatch
 
     result = var_matches(var, expected, valobj)
     if len(VARS_TESTED) <= breakpoint_idx:
@@ -175,14 +186,14 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
 
     value_ok = var.value == expected.value
 
+    work_list = [valobj]
+    target = valobj.GetTarget()
     child_types_ok = Result.Ok
 
-    target = valobj.GetTarget()
-
-    work_list = [valobj]
     while len(work_list) != 0:
         obj = work_list.pop()
         work_list.extend([obj.GetChildAtIndex(i) for i in range(obj.GetNumChildren())])
+
         child_types_ok &= type_matches(obj.GetType(), target)
 
     children_ok = children_match(
@@ -261,14 +272,12 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
             got_children = set(var.children)
             expected_children = set(expected.children)
 
-            # do any children match at all?
-            if len(got_children.difference(expected_children)) != 0:
-                # FIXME (todo) similar checks to `Type.matches`
-                pass
             # If none of the children match, we can check for more catastrophic failures using
-            # the synthetic provider
-            elif (
-                var.synthetic is not None
+            # the synthetic provider. All the per-children errors will have been printed in
+            # the `children_match` check above
+            if (
+                len(got_children.difference(expected_children)) == 0
+                and var.synthetic is not None
                 and (
                     synth_provider := getattr(
                         lldb_providers,
@@ -279,29 +288,33 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
                 is not None
             ):
                 try:
+                    # First we check for exceptions in the constructor and initialization
                     synth: lldb.SBSyntheticValueProvider = synth_provider(
                         valobj.GetNonSyntheticValue(), {}
                     )
                     synth.update()
 
-                    # If the children are invalid (e.g. because a template arg isn't resolving
-                    # correctly), we should dump the internal state of the synthetic
-                    if not all(
-                        synth.get_child_at_index(i).IsValid()
-                        for i in range(synth.num_children())
-                    ):
-                        dump_synthetic_state(synth)
+                    # If the `get_child_at_index` function doesn't exist, there's not much more we
+                    # can do
+                    if getattr(synth, "get_child_at_index", None) is not None:
+                        # If all the children are invalid (e.g. because a template arg isn't
+                        # resolving correctly, incorrect enum discriminant), we should dump the
+                        # internal state of the synthetic
+                        if not all(
+                            synth.get_child_at_index(i).IsValid()
+                            for i in range(synth.num_children())
+                        ):
+                            dump_synthetic_state(synth)
 
-                except Exception:
-                    # FIXME (todo) print stack trace and error message that provider is failing
-                    pass
+                except Exception as e:
+                    import sys
 
-            else:
-                # If none of the children match and there's no synthetic, just print the regular
-                # diff
-                children_match(
-                    var.children, expected.children, valobj.GetName(), valobj
-                )
+                    print_error(
+                        error_source + " Synthetic",
+                        "Error while running Synthetic\
+provider method:",
+                    )
+                    print(traceback.print_exception(e, file=sys.stdout))
 
     return Result.Mismatch
 
@@ -322,7 +335,10 @@ def dump_synthetic_state(synth: Any):
 
 
 def children_match(
-    children: list[Child], expected: list[Child], path: str, valobj: lldb.SBValue
+    children: list[Child],
+    expected: list[Child],
+    path: str,
+    valobj: lldb.SBValue,
 ) -> Result:
     """Recursively checks children against an expected value and prints errors for mismatches."""
 
