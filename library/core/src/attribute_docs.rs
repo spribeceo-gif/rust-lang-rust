@@ -572,13 +572,13 @@ mod should_panic_attribute {}
 ///
 /// Example:
 ///
-/// ```rust,ignore
+/// ```rust,compile_fail
 /// mod foo; // By default `rustc` loads the source from `foo.rs`.
 /// ```
 ///
 /// The `path` attribute overrides this behavior:
 ///
-/// ```rust,ignore
+/// ```rust,compile_fail
 /// #[path = "bar.rs"]
 /// mod foo; // Now bar.rs is loaded as foo.
 /// ```
