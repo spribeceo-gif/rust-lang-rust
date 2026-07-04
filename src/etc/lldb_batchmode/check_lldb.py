@@ -19,7 +19,14 @@ from .common import (
     print_error,
     print_mismatch,
 )
-from .from_lldb import bless_variable, variable_from_lldb, type_from_lldb, get_generics
+from .from_lldb import (
+    BasicType,
+    TypeClass,
+    bless_variable,
+    variable_from_lldb,
+    type_from_lldb,
+    get_generics,
+)
 
 
 VARS_TESTED: list[dict[str, Result]] = []
@@ -82,6 +89,7 @@ def type_matches(
     """Checks a type and all field/generic types (recursively) against the data contained in
     `INPUT_DATA`."""
     name: str = sbtype.GetName()
+    error_source = f"type '{name}'"
     # print(f"  checking type: {name}")
 
     if (r := TYPES_TESTED.get(name)) is not None:
@@ -101,8 +109,32 @@ def type_matches(
         result = Result.Mismatch
         print_error(f"type '{name}'", "type not found in input data")
     else:
-        # FIXME improve logic
-        result = ty.matches(expected, name, provider_ok)
+        basic_type_result = (
+            Result.Ok if ty.basic_type == expected.basic_type else Result.Mismatch
+        )
+        if basic_type_result == Result.Mismatch:
+            print_mismatch(
+                error_source,
+                "basic_type (lldb.eBasicType)",
+                f"{ty.basic_type} ({BasicType(ty.basic_type)})",
+                f"{expected.basic_type} ({BasicType(expected.basic_type)})",
+            )
+
+        type_class_result = (
+            Result.Ok if ty.type_class == expected.type_class else Result.Mismatch
+        )
+
+        if type_class_result == Result.Mismatch:
+            print_mismatch(
+                error_source,
+                "type_class (lldb.eTypeClass)",
+                f"{ty.type_class} ({TypeClass(ty.type_class).name})",
+                f"{expected.type_class} ({TypeClass(expected.type_class).name})",
+            )
+
+        ty_result = ty.matches(expected, name, provider_ok)
+
+        result = basic_type_result and type_class_result and ty_result
 
     TYPES_TESTED[name] = result
 
@@ -111,7 +143,7 @@ def type_matches(
     inner_types.extend(get_generics(sbtype, sbtarget))
 
     for t in inner_types:
-        result = result and type_matches(t, sbtarget)
+        result = type_matches(t, sbtarget) and result
 
     return result
 

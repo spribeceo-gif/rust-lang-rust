@@ -9,6 +9,7 @@ We primarily interface with the following LLDB classes:
 """
 
 from struct import unpack, calcsize
+from enum import Enum, Flag, KEEP
 
 import lldb
 import lldb_lookup
@@ -23,6 +24,47 @@ from .common import (
     Variable,
 )
 
+HAS_FLOAT128: bool = getattr(lldb, "eBasicTypeFloat128", None) is not None
+
+# We use the following lists to dynamically create the enums at run-time (they're used to print
+# more meaningful error messages when basic_type and type_class don't match).
+# It takes a few hundred microseconds at runtime to generate these lists, but it means we never have
+# to upkeep version-specific flags. Since the underlying integers are what are stored and tested
+# against, these don't affect (and are not affected by) the test data.
+_lldb_type_classes = {
+    k.removeprefix("eTypeClass"): v
+    for k, v in lldb.__dict__.items()
+    if k.startswith("eTypeClass")
+}
+_lldb_basic_types = {
+    k.removeprefix("eBasicType"): v
+    for k, v in lldb.__dict__.items()
+    if k.startswith("eBasicType")
+}
+
+
+# We specify boundary=KEEP to tell python that values that aren't directly specified should still
+# be formatted as if they're members of TypeClass (rather than throwing an exception)
+class TypeClass(Flag, boundary=KEEP):
+    """Direct mapping of `lldb.eTypeClass` bitflags for convenience. Used to print a more meaningful
+    error message when Type.type_class does not match.
+    """
+
+    # Enums create their members based on locals. We can access and modify the locals dict just like
+    # any other. As gross as it is, this is canonical, per Python's own tutorial.
+    # See: https://docs.python.org/3/howto/enum.html#timeperiod
+    # The alternative is using the functional syntax, but that doesn't allow us to set boundary=KEEP
+    vars().update(_lldb_type_classes)
+
+
+class BasicType(Enum):
+    """Direct mapping of `lldb.eBasicType` enumerations for convenience. Used to print a more
+    meaningful error message when Type.basic_type does not match.
+    """
+
+    vars().update(_lldb_basic_types)
+
+
 _UNSIGNED_INT_TYPES = {
     lldb.eBasicTypeUnsignedChar,
     lldb.eBasicTypeUnsignedShort,
@@ -36,11 +78,10 @@ _FLOAT_TYPES = {
     lldb.eBasicTypeHalf,
     lldb.eBasicTypeFloat,
     lldb.eBasicTypeDouble,
-    # FIXME: lldb added support for Float128 in 22.1, but python has no native
-    # support for it (even through `ctypes` or other alternatives). The best we
-    # can probably manage is comparing the raw bytes and/or trusting LLDB's output.
-    lldb.eBasicTypeFloat128,
 }
+
+if HAS_FLOAT128:
+    _FLOAT_TYPES.add(lldb.eBasicTypeFloat128)
 
 _SIZE_TO_FLOAT_FMT = {
     2: "e",
