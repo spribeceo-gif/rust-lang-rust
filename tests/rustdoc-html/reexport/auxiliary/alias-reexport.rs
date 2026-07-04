@@ -1,3 +1,3 @@
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 pub type Reexported = u8;

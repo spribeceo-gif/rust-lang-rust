@@ -3,13 +3,13 @@
 // eagerly expand them during variance computation unlike other alias types which constrain args to
 // be invariant.
 
-// FIXME(lazy_type_alias): Revisit this before stabilization (altho it's not blocking):
+// FIXME(checked_free_type_aliases): Revisit this before stabilization (altho it's not blocking):
 //                         Do we want to compute variances for lazy type aliases & free alias types
 //                         again and "force bivariant parameters to be invariant" if they're not
 //                         constrained by a projection?
 //                         This would make `struct WrapDiscard` below compile.
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 type Discard<'a, T> = ();
 

@@ -4,9 +4,9 @@
 // As long as we check well-formedness before normalization there shouldn't be anything wrong with
 // such parameters since we know that the corresponding arguments will get wfchecked regardless.
 //
-// FIXME(lazy_type_alias, #100041): At the time of writing however, that's not the case. I consider
-//                                  this to be stabilization-blocking concern for the strong /
-//                                  checked version of LTA!
+// FIXME(checked_free_type_aliases, #100041): At the time of writing however, that's not the case.
+//                                  I consider this to be stabilization-blocking concern for the
+//                                  strong checked version of LTA!
 //                                  See also `unused-generic-arguments-not-wfchecked.rs`.
 //
 //                                  (We *do* ofc still detect unsatisfied predicates even if they
@@ -17,7 +17,7 @@
 //@ revisions: pass fail
 //@[pass] check-pass
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 type A<'a: 'static> = ();
 const _: A<'static> = ();

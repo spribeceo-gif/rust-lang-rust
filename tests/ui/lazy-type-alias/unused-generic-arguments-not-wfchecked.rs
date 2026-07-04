@@ -4,9 +4,9 @@
 //
 // (We do still check predicates that reference unused parameters, of course.)
 //
-// FIXME(lazy_type_alias): I consider #100041 to be a stabilization-blocking concern for the checked
-//                         version of LTA! The *entire premise* of checked_LTA is wfchecking;
-//                         we can't have such obvious holes in it!
+// FIXME(checked_free_type_aliases): I consider #100041 to be a stabilization-blocking concern for
+//                         the checked version of LTA! The *entire premise* of checked_LTA
+//                         is wfchecking; we can't have such obvious holes in it!
 //
 //@ revisions: current-bugged next-bugged next-fixed
 //
@@ -19,7 +19,7 @@
 //@[next-bugged] known-bug: #100041
 //@[next-bugged] check-pass
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 type A<T: ?Sized> = ();
 

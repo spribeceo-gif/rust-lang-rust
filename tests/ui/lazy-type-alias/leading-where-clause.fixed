@@ -1,6 +1,6 @@
 //@ run-rustfix
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 #![crate_type = "lib"]
 

@@ -1,5 +1,5 @@
 //! Ensure that we check generic parameter defaults for well-formedness at the definition site.
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 
 type Alias<T = Vec<str>, const N: usize = { 0 - 1 }> = T;

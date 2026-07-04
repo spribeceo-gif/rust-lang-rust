@@ -1,4 +1,4 @@
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 
 impl<T> Loop<T> {} //~ ERROR the type parameter `T` is not constrained

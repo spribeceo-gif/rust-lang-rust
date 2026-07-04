@@ -1,7 +1,7 @@
 //@ check-pass
 // Weak alias types constrain late-bound regions if their normalized form constrains them.
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 
 type Ref<'a> = &'a ();

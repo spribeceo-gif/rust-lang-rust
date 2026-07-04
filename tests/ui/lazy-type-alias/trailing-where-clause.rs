@@ -1,4 +1,4 @@
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 
 // Check that we allow & respect trailing where-clauses on lazy type aliases.

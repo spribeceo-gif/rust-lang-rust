@@ -3,7 +3,7 @@
 //@ revisions: pos neg
 //@[pos] check-pass
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 
 type TypeOutlives<'a, T> = &'a T;

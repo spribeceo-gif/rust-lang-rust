@@ -1,7 +1,7 @@
 // Test that we check the body at the definition site for well-formedness.
 // Compare with `tests/ui/type-alias/lack-of-wfcheck.rs`.
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 // unsatisified trait bounds
 type _A<T> = <T as std::ops::Mul>::Output; //~ ERROR cannot multiply `T` by `T`
