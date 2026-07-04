@@ -220,74 +220,7 @@ class Type:
 
         if self.fields != expected.fields:
             result = Result.Mismatch
-            # Extra processing for better error messages
-            got_set = set(self.fields)
-            expected_set = set(expected.fields)
-
-            if len(self.fields) != len(expected.fields):
-                new_fields = got_set.difference(expected_set)
-
-                missing_fields = expected_set.difference(got_set)
-
-                if len(missing_fields) != 0:
-                    print_error(
-                        error_source,
-                        f"The following field(s) appear to have been removed from the type:\n\
-    {missing_fields}",
-                    )
-
-                if len(new_fields) != 0:
-                    print_error(
-                        error_source,
-                        f"The following field(s) appear to have been added to the type:\n\
-    {new_fields}",
-                    )
-
-            # are all of the same fields present, regardless of order? If so, they were rearranged
-            # in the source code, but the compiler kept the same ordering
-            elif got_set == expected_set:
-                print_error(
-                    error_source,
-                    f"Field(s) appear to have been rearranged:\n    Expected:\n\
-{pformat(self.fields, indent=6)}\n    Got:\n{pformat(expected.fields, indent=6)}",
-                )
-            else:
-                got_names = [f.name for f in self.fields]
-                got_types = [f.type for f in self.fields]
-                got_offsets = [f.offset for f in self.fields]
-
-                expected_names = [f.name for f in expected.fields]
-                expected_types = [f.type for f in expected.fields]
-                expected_offsets = [f.offset for f in expected.fields]
-
-                types_match = got_types == expected_types
-                offsets_match = got_offsets == expected_offsets
-                names_match = got_names == expected_names
-
-                # names_diff = set(got_names).difference(set(expected_names))
-                # types_diff = set(got_types).difference(set(expected_types))
-                # offset_diff = set(got_offsets).difference(set(expected_offsets))
-
-                # If the types and offsets are the same but the names aren't, we know fields have
-                # been renamed.
-                if types_match and offsets_match:
-                    renames = []
-                    for g, e in zip(got_names, expected_names):
-                        if g != e:
-                            renames.append(f"{e} -> {g}")
-
-                    print_error(
-                        error_source,
-                        f"The following field(s) appear to have been renamed:\n    {renames}",
-                    )
-
-                if types_match and names_match:
-                    # FIXME (todo) fields reordered by compiler
-                    pass
-
-                if names_match and offsets_match:
-                    # FIXME (todo) field retyped, new type is the same size
-                    pass
+            self.print_field_errors(expected, error_source)
 
         if self.generic_params != expected.generic_params:
             result = Result.Mismatch
@@ -306,6 +239,115 @@ with the `--bless` option",
             )
 
         return result
+
+    def print_field_errors(self, expected: "Type", error_source: str):
+        """Extra processing for better error messages. The following common cases are covered:
+        * New/Missing fields
+        * Source code rearranged fields
+        * Rustc rearranged fields
+        * Renamed fields
+
+        If none of the common cases are encountered, we just generically print any mismatched
+        fields.
+        """
+
+        # FIXME these checks aren't exactly the most efficient they could be. Luckily, the happy
+        # path skips this function entirely, so passing tests are still fast. These checks could
+        # probably all be done in 2ish total iters over each list, but optimization isn't a huge
+        # concern at the moment.
+
+        got_set = set(self.fields)
+        expected_set = set(expected.fields)
+
+        if len(self.fields) != len(expected.fields):
+            new_fields = got_set.difference(expected_set)
+
+            missing_fields = expected_set.difference(got_set)
+
+            if len(missing_fields) != 0:
+                print_error(
+                    error_source,
+                    f"The following field(s) appear to have been removed from the type:\n\
+{missing_fields}",
+                )
+
+            if len(new_fields) != 0:
+                print_error(
+                    error_source,
+                    f"The following field(s) appear to have been added to the type:\n\
+{new_fields}",
+                )
+
+        # are all of the same fields present, regardless of order? If so, they were rearranged
+        # in the source code, but the compiler kept the same ordering.
+        elif got_set == expected_set:
+            print_error(
+                error_source,
+                f"Field(s) appear to have been rearranged:\n    Expected:\n\
+{pformat(self.fields, indent=6)}\n    Got:\n{pformat(expected.fields, indent=6)}",
+            )
+        else:
+            # we know for sure that
+            types_match = True
+            offsets_match = True
+            names_match = True
+            mismatches: list[tuple[Field, Field]] = []
+
+            for g, e in zip(self.fields, expected.fields):
+                if g.type != e.type:
+                    types_match = False
+                    mismatches.append((g, e))
+                if g.offset != e.offset:
+                    offsets_match = False
+                    mismatches.append((g, e))
+                if g.name != e.name:
+                    names_match = False
+                    mismatches.append((g, e))
+
+            # If the types and offsets are the same but the names aren't, we know fields have
+            # been renamed.
+            if types_match and offsets_match:
+                renames = "\n    ".join(
+                    map(lambda m: f"{m[1].name} -> {m[0].name}", mismatches)
+                )
+                print_error(
+                    error_source,
+                    f"The following field(s) appear to have been renamed (expected -> got):\n\
+    {renames}",
+                )
+
+            # If the types and names are the same, but the offsets are different, we know that rustc
+            # has decided to order the fields differently, despite the source code not changing
+            elif types_match and names_match:
+                reordered = "\n    ".join(
+                    map(
+                        lambda m: (
+                            f"{m[1].name} offset: +{m[1].offset} -> {m[0].name} offset: \n\
++{m[0].offset}"
+                        ),
+                        mismatches,
+                    )
+                )
+
+                print_error(
+                    error_source,
+                    f"The following field(s) appear to have been reordered by rustc (expected -> \
+got):\n    {reordered}",
+                )
+
+            else:
+                mm_string = "\n    ".join(
+                    map(
+                        lambda m: (f"{m[1]} -> {m[0]}"),
+                        mismatches,
+                    )
+                )
+
+                print_error(
+                    error_source,
+                    f"The following field(s) do not match (expected -> got):\n\
+    {mm_string}",
+                )
 
 
 @dataclass(slots=True)
