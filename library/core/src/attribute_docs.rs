@@ -516,7 +516,7 @@ mod expect_attribute {}
 ///
 /// The `should_panic` attribute may only be applied to functions annotated with the test attribute.
 ///
-/// ```rust,no_run
+/// ```rust,compile_fail
 /// #[test]
 /// fn test_add() {
 ///     assert_eq!(2 + 3, 5); // This test passes.
