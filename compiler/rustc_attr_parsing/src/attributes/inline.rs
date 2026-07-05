@@ -45,7 +45,8 @@ impl AttributeParser for InlineParser {
                         };
 
                         if let Err(args_span) = item.args().as_no_args() {
-                            cx.adcx().expected_no_args(args_span);
+                            cx.adcx()
+                                .expected_specific_argument(args_span, &[sym::always, sym::never]);
                             return;
                         }
 
