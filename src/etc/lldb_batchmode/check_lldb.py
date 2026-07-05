@@ -219,15 +219,24 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
 
     value_ok = var.value == expected.value
 
-    work_list = [valobj]
+    work_list = [valobj.GetChildAtIndex(i) for i in range(valobj.GetNumChildren())]
     target = valobj.GetTarget()
-    child_types_ok = Result.Ok
+    child_types_ok = True
 
     while len(work_list) != 0:
         obj = work_list.pop()
-        work_list.extend([obj.GetChildAtIndex(i) for i in range(obj.GetNumChildren())])
 
-        child_types_ok &= type_matches(obj.GetType(), target)
+        for i in range(obj.GetNumChildren()):
+            child = obj.GetChildAtIndex(i)
+            # We don't need to report an error for invalid children here. Invalid objects can't be
+            # blessed, thus should never exist in INPUT_DATA. That means they will always report
+            # as a mismatch in `children_match`
+            if child.IsValid():
+                work_list.append(child)
+            else:
+                child_types_ok = False
+
+        child_types_ok &= type_matches(obj.GetType(), target) == Result.Ok
 
     children_ok = children_match(
         var.children, expected.children, valobj.GetName(), valobj
@@ -243,8 +252,9 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
         and summary_ok
         and format_ok
         and children_ok
+        and child_types_ok
     ):
-        return Result.Ok & child_types_ok
+        return Result.Ok
 
     error_source = f"var '{valobj.GetName()}'"
 
@@ -282,10 +292,10 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
                 _ = provider(valobj, {})
             except Exception as e:
                 print_error(
-                        error_source + " Summary",
-                        "Error while running Summary \
+                    error_source + " Summary",
+                    "Error while running Summary \
 provider:",
-                    )
+                )
                 print(traceback.print_exception(e, file=sys.stdout))
 
     # Next we check the value and formatter. These mostly affect primitives.
@@ -316,9 +326,7 @@ provider:",
             # If the children don't match, we can check for more catastrophic failures using the
             # synthetic provider. All the per-children errors will have been printed in the
             # `children_match` check above.
-            if (
-                var.synthetic is not None
-            ):
+            if var.synthetic is not None:
                 try:
                     synth_provider = get_provider(var.synthetic)
 
@@ -374,38 +382,83 @@ def children_match(
 ) -> Result:
     """Recursively checks children against an expected value and prints errors for mismatches."""
 
-    result = Result.Ok
+    result = Result.Ok if len(children) == len(expected) else Result.Mismatch
 
-    for i, (got, exp) in enumerate(zip(children, expected)):
-        # handle top level first, then we can recurse into the children
-        got_fields = {name: getattr(got, name, None) for name in got.__slots__}
-        got_children = got_fields.pop("children")
+    mismatches = []
+    missing = []
+    invalid_count = 0
 
-        exp_fields = {name: getattr(exp, name, None) for name in exp.__slots__}
-        exp_children = exp_fields.pop("children")
+    for i in range(len(expected)):
+        exp = expected[i]
 
-        if got_fields != exp_fields:
+        if i >= len(children):
+            missing.append(exp.name)
+            continue
+
+        got = children[i]
+
+        if got.name is None:
             result = Result.Mismatch
-            print_mismatch(
-                path, f"{path}.{got.name} (Child #{i})", got_fields, exp_fields
+            invalid_count += 1
+            mismatches.append(
+                f"{exp.name}: {exp.type} = {exp.value} -> <Invalid SBValue>"
             )
-
-        if got_children is not None or exp_children is not None:
+        elif got.name != exp.name or got.type != exp.type or got.value != exp.value:
+            result = Result.Mismatch
+            mismatches.append(
+                f"{exp.name}: {exp.type} = {exp.value} -> {got.name}: {got.type} = {got.value}"
+            )
+        # no point recursing into children if we've already mismatched
+        elif len(exp.children) != 0:
             result &= children_match(
-                got_children,
-                exp_children,
-                f"{path}.{got.name}",
+                got.children,
+                exp.children,
+                f"{path}.{exp.name}",
                 valobj.GetChildAtIndex(i),
             )
 
+    if result == Result.Ok:
+        return result
+
+    # If every single child is invalid, we can condense the output a lot by pointing to the
+    # synthetic instead of printing a bunch of identical mismatches
+    if invalid_count == len(children):
+        print_error(
+            path,
+            f"All children of this object are invalid SBValue objects.\n    This is \
+almost always caused by invalid state or logic in the SyntheticProvider.\n    This object's \
+synthetic appears to be '{valobj.GetTypeSynthetic().GetData()}'",
+        )
+    elif len(mismatches) != 0:
+        error_str = "\n    ".join(mismatches)
+        print_error(
+            path,
+            f"The following children do not match (expected -> got):\n    {error_str}",
+        )
+    elif len(missing) != 0:
+        error_str = ", ".join(missing)
+        print_error(
+            path,
+            f"The following children were expected, but were not found:\n    {error_str}",
+        )
+    elif len(children) > len(expected):
+        error_str = "\n    ".join(
+            f"{got.name}: {got.type} = {got.value}" for got in children[len(expected) :]
+        )
+        print_error(
+            path,
+            f"The following children were found, but were not expected:\n    {error_str}",
+        )
+
     return result
+
 
 def get_provider(provider_str: str) -> Callable[[lldb.SBValue, dict[Any, Any]], Any]:
     """Given a Varible.summary or Variable.Synthetic, imports the appropriate module and returns the
     matching Class/Function"""
     import importlib
 
-    [module, summary_name] = provider_str.split('.', 1)
+    [module, summary_name] = provider_str.split(".", 1)
     provider_module = importlib.import_module(module)
 
     return getattr(provider_module, summary_name)
