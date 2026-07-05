@@ -1,5 +1,5 @@
 error: `#[inline]` attribute cannot be used on statements
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:7:5
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:6:5
    |
 LL |     #[inline]
    |     ^^^^^^^^^
@@ -7,7 +7,7 @@ LL |     #[inline]
    = help: `#[inline]` can only be applied to functions
 
 error[E0539]: malformed `inline` attribute input
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:12:5
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:10:5
    |
 LL |     #[inline(XYZ)]
    |     ^^^^^^^^^---^^
@@ -27,16 +27,8 @@ LL -     #[inline(XYZ)]
 LL +     #[inline]
    |
 
-error: `#[inline]` attribute cannot be used on statements
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:12:5
-   |
-LL |     #[inline(XYZ)]
-   |     ^^^^^^^^^^^^^^
-   |
-   = help: `#[inline]` can only be applied to functions
-
 error[E0539]: malformed `repr` attribute input
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:17:5
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:14:5
    |
 LL |     #[repr(nothing)]
    |     ^^^^^^^-------^^
@@ -46,7 +38,7 @@ LL |     #[repr(nothing)]
    = note: for more information, visit <https://doc.rust-lang.org/reference/type-layout.html#representations>
 
 error[E0539]: malformed `repr` attribute input
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:21:5
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:18:5
    |
 LL |     #[repr(something_not_real)]
    |     ^^^^^^^------------------^^
@@ -56,7 +48,7 @@ LL |     #[repr(something_not_real)]
    = note: for more information, visit <https://doc.rust-lang.org/reference/type-layout.html#representations>
 
 error[E0539]: malformed `repr` attribute input
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:27:5
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:24:5
    |
 LL |     #[repr]
    |     ^^^^^^^ expected this to be a list
@@ -64,7 +56,7 @@ LL |     #[repr]
    = note: for more information, visit <https://doc.rust-lang.org/reference/type-layout.html#representations>
 
 error[E0539]: malformed `inline` attribute input
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:33:5
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:30:5
    |
 LL |     #[inline(ABC)]
    |     ^^^^^^^^^---^^
@@ -84,22 +76,14 @@ LL -     #[inline(ABC)]
 LL +     #[inline]
    |
 
-error: `#[inline]` attribute cannot be used on expressions
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:33:5
-   |
-LL |     #[inline(ABC)]
-   |     ^^^^^^^^^^^^^^
-   |
-   = help: `#[inline]` can only be applied to functions
-
 error[E0539]: malformed `repr` attribute input
-  --> $DIR/attribute-on-wrong-item-inline-repr.rs:38:14
+  --> $DIR/attribute-on-wrong-item-inline-repr.rs:34:14
    |
-LL |     let _z = #[repr] 1;
+LL |     let _z = #[repr]
    |              ^^^^^^^ expected this to be a list
    |
    = note: for more information, visit <https://doc.rust-lang.org/reference/type-layout.html#representations>
 
-error: aborting due to 9 previous errors
+error: aborting due to 7 previous errors
 
 For more information about this error, try `rustc --explain E0539`.
