@@ -25,6 +25,9 @@ class Result(Enum):
     def __and__(self, other: "Result") -> "Result":
         return Result(self.value & other.value)
 
+    def __bool__(self) -> bool:
+        return self.value
+
 
 def print_error(error_source: str, message: str):
     print(f"  [repr error: {error_source}] {message}")

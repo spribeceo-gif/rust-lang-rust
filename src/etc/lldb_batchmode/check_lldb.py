@@ -6,8 +6,9 @@ Checks *do not* stop after the first encountered error. Some redundant informati
 (e.g. checking pretty printed type name if the synthetic isn't properly attached to the type).
 """
 
-from typing import Any
+from typing import Any, Callable
 import traceback
+import sys
 
 import lldb
 from .common import (
@@ -274,6 +275,19 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
             expected.pretty_print,
         )
 
+        # try the summary provider directly to see if it's throwing an exception
+        if var.summary is not None:
+            try:
+                provider = get_provider(var.summary)
+                _ = provider(valobj, {})
+            except Exception as e:
+                print_error(
+                        error_source + " Summary",
+                        "Error while running Summary \
+provider:",
+                    )
+                print(traceback.print_exception(e, file=sys.stdout))
+
     # Next we check the value and formatter. These mostly affect primitives.
     if not value_ok:
         print_mismatch(error_source, "value", var.value, expected.value)
@@ -299,27 +313,15 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
             )
 
         if not children_ok:
-            import lldb_providers
-
-            got_children = set(var.children)
-            expected_children = set(expected.children)
-
-            # If none of the children match, we can check for more catastrophic failures using
-            # the synthetic provider. All the per-children errors will have been printed in
-            # the `children_match` check above
+            # If the children don't match, we can check for more catastrophic failures using the
+            # synthetic provider. All the per-children errors will have been printed in the
+            # `children_match` check above.
             if (
-                len(got_children.difference(expected_children)) == 0
-                and var.synthetic is not None
-                and (
-                    synth_provider := getattr(
-                        lldb_providers,
-                        var.synthetic,
-                        None,
-                    )
-                )
-                is not None
+                var.synthetic is not None
             ):
                 try:
+                    synth_provider = get_provider(var.synthetic)
+
                     # First we check for exceptions in the constructor and initialization
                     synth: lldb.SBSyntheticValueProvider = synth_provider(
                         valobj.GetNonSyntheticValue(), {}
@@ -339,12 +341,10 @@ def var_matches(var: Variable, expected: Variable, valobj: lldb.SBValue) -> Resu
                             dump_synthetic_state(synth)
 
                 except Exception as e:
-                    import sys
-
                     print_error(
                         error_source + " Synthetic",
                         "Error while running Synthetic\
-provider method:",
+Provider:",
                     )
                     print(traceback.print_exception(e, file=sys.stdout))
 
@@ -399,3 +399,13 @@ def children_match(
             )
 
     return result
+
+def get_provider(provider_str: str) -> Callable[[lldb.SBValue, dict[Any, Any]], Any]:
+    """Given a Varible.summary or Variable.Synthetic, imports the appropriate module and returns the
+    matching Class/Function"""
+    import importlib
+
+    [module, summary_name] = provider_str.split('.', 1)
+    provider_module = importlib.import_module(module)
+
+    return getattr(provider_module, summary_name)
