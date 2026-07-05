@@ -247,6 +247,33 @@ pub fn par_map<I: DynSend, T: IntoIterator<Item = I>, R: DynSend, C: FromIterato
     })
 }
 
+pub fn par_filter_map<I: DynSend, T: IntoIterator<Item = I>, R: DynSend, C: FromIterator<R>>(
+    t: T,
+    map: impl Fn(I) -> Option<R> + DynSync + DynSend,
+) -> C {
+    parallel_guard(|guard| {
+        if let Some(proof) = mode::check_dyn_thread_safe() {
+            let map = proof.derive(map);
+
+            let mut items: Vec<(Option<I>, Option<Option<R>>)> =
+                t.into_iter().map(|i| (Some(i), None)).collect();
+
+            par_slice(
+                &mut items,
+                guard,
+                |i| {
+                    i.1 = Some(map(i.0.take().unwrap()));
+                },
+                proof,
+            );
+
+            items.into_iter().filter_map(|(_, r)| r.flatten()).collect()
+        } else {
+            t.into_iter().filter_map(|i| guard.run(|| map(i)).flatten()).collect()
+        }
+    })
+}
+
 pub fn broadcast<R: DynSend>(op: impl Fn(usize) -> R + DynSync) -> Vec<R> {
     if let Some(proof) = mode::check_dyn_thread_safe() {
         let op = proof.derive(op);
