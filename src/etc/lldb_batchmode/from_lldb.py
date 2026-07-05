@@ -15,6 +15,7 @@ import lldb
 import lldb_lookup
 
 from .common import (
+    BLESS,
     TARGET,
     Child,
     Field,
@@ -175,6 +176,9 @@ def get_summary_or_value(valobj: lldb.SBValue) -> str | None:
 
 
 def field_from_lldb(field: lldb.SBTypeMember) -> Field:
+    if BLESS and not field.IsValid():
+        raise Exception("Cannot bless invalid SBTypeMember object")
+
     return Field(field.GetName(), field.GetType().GetName(), field.GetOffsetInBytes())
 
 
@@ -216,6 +220,9 @@ def get_generics(ty: lldb.SBType, sbtarget: lldb.SBTarget) -> list[lldb.SBType]:
 
 
 def type_from_lldb(ty: lldb.SBType, sbtarget: lldb.SBTarget) -> Type:
+    if BLESS and not ty.IsValid():
+        raise Exception("Cannot bless invalid SBType object")
+
     generic_types = get_generics(ty, sbtarget)
     generics = [g.GetName() for g in generic_types]
 
@@ -229,6 +236,9 @@ def type_from_lldb(ty: lldb.SBType, sbtarget: lldb.SBTarget) -> Type:
 
 
 def child_from_lldb(child: lldb.SBValue) -> Child:
+    if BLESS and not child.IsValid():
+        raise Exception("Cannot bless invalid child")
+
     sbtype: lldb.SBType = child.GetType()
 
     if not sbtype.IsPointerType() and sbtype.GetBasicType() != lldb.eBasicTypeInvalid:
@@ -244,6 +254,9 @@ def child_from_lldb(child: lldb.SBValue) -> Child:
 
 
 def variable_from_lldb(var: lldb.SBValue) -> Variable:
+    if BLESS and not var.IsValid():
+        raise Exception("Cannot bless invalid SBValue object")
+
     sbtype = var.GetType()
     type_name = sbtype.GetName()
 
