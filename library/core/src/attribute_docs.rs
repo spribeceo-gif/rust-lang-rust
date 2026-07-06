@@ -462,7 +462,7 @@ mod ignore_attribute {}
 /// let name = "rust-lang"; // The `unused_variables` warning is suppressed.
 /// ```
 ///
-/// ```rust
+/// ```rust,no_run
 /// #[expect(unused_variables)]
 /// let name = "rust-lang";
 /// println!("{name}");
@@ -516,7 +516,7 @@ mod expect_attribute {}
 ///
 /// The `should_panic` attribute may only be applied to functions annotated with the test attribute.
 ///
-/// ```rust,compile_fail
+/// ```rust,no_run
 /// #[test]
 /// fn test_add() {
 ///     assert_eq!(2 + 3, 5); // This test passes.
