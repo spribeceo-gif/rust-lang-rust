@@ -1503,7 +1503,7 @@ impl<'a, 'ast, 'ra, 'tcx> LateResolutionVisitor<'a, 'ast, 'ra, 'tcx> {
         // During late resolution we only track the module component of the parent scope,
         // although it may be useful to track other components as well for diagnostics.
         let graph_root = resolver.graph_root;
-        let parent_scope = ParentScope::module(graph_root, resolver.arenas);
+        let parent_scope = ParentScope::module(graph_root, resolver.arenas());
         let start_rib_kind = RibKind::Module(graph_root);
         LateResolutionVisitor {
             r: resolver,
@@ -4290,7 +4290,9 @@ impl<'a, 'ast, 'ra, 'tcx> LateResolutionVisitor<'a, 'ast, 'ra, 'tcx> {
                         path,
                         PathSource::TupleStruct(
                             pat.span,
-                            self.r.arenas.alloc_pattern_spans(sub_patterns.iter().map(|p| p.span)),
+                            self.r
+                                .arenas()
+                                .alloc_pattern_spans(sub_patterns.iter().map(|p| p.span)),
                         ),
                     );
                 }

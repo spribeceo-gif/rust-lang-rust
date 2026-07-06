@@ -14,6 +14,8 @@ use rustc_ast::{
     StmtKind, TraitAlias, TyAlias,
 };
 use rustc_attr_parsing::AttributeParser;
+use rustc_data_structures::fx::FxIndexMap;
+use rustc_data_structures::sync::WriteGuard;
 use rustc_expand::base::{ResolverExpand, SyntaxExtension, SyntaxExtensionKind};
 use rustc_hir::Attribute;
 use rustc_hir::attrs::{AttributeKind, MacroUseArgs};
@@ -32,7 +34,7 @@ use tracing::debug;
 use crate::Namespace::{MacroNS, TypeNS, ValueNS};
 use crate::def_collector::DefCollector;
 use crate::error_helper::{OnUnknownData, StructCtor};
-use crate::imports::{ImportData, ImportKind};
+use crate::imports::{ImportData, ImportKind, NameResolutionRef};
 use crate::macros::{MacroRulesDecl, MacroRulesScope, MacroRulesScopeRef};
 use crate::ref_mut::CmCell;
 use crate::{
@@ -69,50 +71,15 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         span: Span,
         expn_id: LocalExpnId,
     ) {
-        let decl =
-            self.arenas.new_def_decl(res, vis.to_def_id(), span, expn_id, Some(parent.to_module()));
+        let decl = self.arenas().new_def_decl(
+            res,
+            vis.to_def_id(),
+            span,
+            expn_id,
+            Some(parent.to_module()),
+        );
         let ident = IdentKey::new(orig_ident);
         self.plant_decl_into_local_module(ident, orig_ident.span, ns, decl);
-    }
-
-    /// Create a name definition from the given components, and put it into the extern module.
-    fn define_extern(
-        &self,
-        parent: ExternModule<'ra>,
-        ident: IdentKey,
-        orig_ident_span: Span,
-        ns: Namespace,
-        child_index: usize,
-        res: Res,
-        vis: Visibility<DefId>,
-        span: Span,
-        expansion: LocalExpnId,
-        ambiguity: Option<(Decl<'ra>, bool)>,
-    ) {
-        let decl = self.arenas.alloc_decl(DeclData {
-            kind: DeclKind::Def(res),
-            ambiguity: CmCell::new(ambiguity),
-            initial_vis: vis,
-            ambiguity_vis_max: CmCell::new(None),
-            ambiguity_vis_min: CmCell::new(None),
-            span,
-            expansion,
-            parent_module: Some(parent.to_module()),
-        });
-        // Even if underscore names cannot be looked up, we still need to add them to modules,
-        // because they can be fetched by glob imports from those modules, and bring traits
-        // into scope both directly and through glob imports.
-        let key =
-            BindingKey::new_disambiguated(ident, ns, || (child_index + 1).try_into().unwrap()); // 0 indicates no underscore
-        if self
-            .resolution_or_default(parent.to_module(), key, orig_ident_span)
-            .borrow_mut_unchecked()
-            .non_glob_decl
-            .replace(decl)
-            .is_some()
-        {
-            span_bug!(span, "an external binding was already defined");
-        }
     }
 
     /// Walks up the tree of definitions starting at `def_id`,
@@ -151,38 +118,63 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         match def_id.as_local() {
             Some(local_def_id) => self.local_module_map.get(&local_def_id).map(|m| m.to_module()),
             None => {
-                if let module @ Some(..) = self.extern_module_map.borrow().get(&def_id) {
+                if let module @ Some(..) = self.extern_module_map.read().get(&def_id) {
                     return module.map(|m| m.to_module());
                 }
-
-                // Query `def_kind` is not used because query system overhead is too expensive here.
-                let def_kind = self.cstore().def_kind_untracked(def_id);
-                if def_kind.is_module_like() {
-                    let parent = self.tcx.opt_parent(def_id).map(|parent_id| {
-                        self.get_nearest_non_block_module(parent_id).expect_extern()
-                    });
-                    // Query `expn_that_defined` is not used because
-                    // hashing spans in its result is expensive.
-                    let expn_id = self.cstore().expn_that_defined_untracked(self.tcx, def_id);
-                    let module = self.new_extern_module(
-                        parent,
-                        ModuleKind::Def(
-                            def_kind,
-                            def_id,
-                            DUMMY_NODE_ID,
-                            Some(self.tcx.item_name(def_id)),
-                        ),
-                        expn_id,
-                        self.def_span(def_id),
-                        // FIXME: Account for `#[no_implicit_prelude]` attributes.
-                        parent.is_some_and(|module| module.no_implicit_prelude),
-                    );
-                    return Some(module.to_module());
-                }
-
-                None
+                // We need the lock on the extern_module_map for the entire duration of this call.
+                // It is otherwise entirely possible 2 different threads will create and allocate
+                // the exact same module... during speculative resolution.
+                // FIXME(parallel_import_resolution): somehow lock on `def_id` as that is the
+                // module we want to be unique?
+                let mut lock = self.extern_module_map.write();
+                self.get_extern_module_with_lock(def_id, &mut lock)
             }
         }
+    }
+
+    fn get_extern_module_with_lock(
+        &self,
+        def_id: DefId,
+        extern_map_lock: &mut WriteGuard<'_, FxIndexMap<DefId, ExternModule<'ra>>>,
+    ) -> Option<Module<'ra>> {
+        if let module @ Some(..) = extern_map_lock.get(&def_id) {
+            return module.map(|m| m.to_module());
+        }
+        // Query `def_kind` is not used because query system overhead is too expensive here.
+        let def_kind = self.cstore().def_kind_untracked(def_id);
+        if def_kind.is_module_like() {
+            let parent = self.tcx.opt_parent(def_id).map(|mut parent_id| {
+                loop {
+                    match self.get_extern_module_with_lock(parent_id, extern_map_lock) {
+                        Some(module) => break module.expect_extern(),
+                        None => parent_id = self.tcx.parent(parent_id),
+                    }
+                }
+            });
+            // Query `expn_that_defined` is not used because
+            // hashing spans in its result is expensive.
+            let expn_id = self.cstore().expn_that_defined_untracked(self.tcx, def_id);
+
+            let kind =
+                ModuleKind::Def(def_kind, def_id, DUMMY_NODE_ID, Some(self.tcx.item_name(def_id)));
+            let span = self.def_span(def_id);
+            let no_implicit_prelude = parent.is_some_and(|module| module.no_implicit_prelude);
+            let def_id = kind.def_id();
+            let module = ExternModule::new(
+                parent,
+                kind,
+                self.tcx.visibility(def_id),
+                expn_id,
+                span,
+                no_implicit_prelude,
+                self.extern_arenas.lock(),
+            );
+            extern_map_lock.insert(def_id, module);
+
+            return Some(module.to_module());
+        }
+
+        None
     }
 
     pub(crate) fn expn_def_scope(&self, expn_id: ExpnId) -> Module<'ra> {
@@ -226,7 +218,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     LoadedMacro::ProcMacro(ext) => ext,
                 };
 
-                self.arenas.alloc_macro(ext)
+                self.extern_arenas.lock().alloc_macro(ext)
             }),
         }
     }
@@ -347,11 +339,23 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         }
     }
 
-    pub(crate) fn build_reduced_graph_external(&self, module: ExternModule<'ra>) {
+    // for me, remove when all of this is good
+    #[must_use = "This does not insert the resolutions in to the module itself"]
+    pub(crate) fn build_reduced_graph_external(
+        &self,
+        module: ExternModule<'ra>,
+    ) -> FxIndexMap<BindingKey, NameResolutionRef<'ra>> {
+        let mut resolutions = FxIndexMap::default();
         let def_id = module.def_id();
         let children = self.tcx.module_children(def_id);
         for (i, child) in children.iter().enumerate() {
-            self.build_reduced_graph_for_external_crate_res(child, module, i, None)
+            self.build_reduced_graph_for_external_crate_res(
+                child,
+                module,
+                i,
+                None,
+                &mut resolutions,
+            )
         }
         for (i, child) in
             self.cstore().ambig_module_children_untracked(self.tcx, def_id).enumerate()
@@ -361,8 +365,10 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 module,
                 children.len() + i,
                 Some(&child.second),
+                &mut resolutions,
             )
         }
+        resolutions
     }
 
     /// Builds the reduced graph for a single item in an external crate.
@@ -372,6 +378,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         parent: ExternModule<'ra>,
         child_index: usize,
         ambig_child: Option<&ModChild>,
+        resolutions: &mut FxIndexMap<BindingKey, NameResolutionRef<'ra>>,
     ) {
         let child_span = |this: &Self, reexport_chain: &[Reexport], res: def::Res<_>| {
             this.def_span(
@@ -391,23 +398,43 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             let span = child_span(self, reexport_chain, res);
             let res = res.expect_non_local();
             // External ambiguities always report the `AMBIGUOUS_GLOB_IMPORTS` lint at the moment.
-            (self.arenas.new_def_decl(res, vis, span, expansion, Some(parent.to_module())), true)
+            (
+                self.extern_arenas.lock().new_def_decl(
+                    res,
+                    vis,
+                    span,
+                    expansion,
+                    Some(parent.to_module()),
+                ),
+                true,
+            )
         });
 
         // Record primary definitions.
-        let define_extern = |ns| {
-            self.define_extern(
-                parent,
-                ident,
-                orig_ident.span,
-                ns,
-                child_index,
-                res,
-                vis,
+        let mut define_extern = |ns| {
+            let orig_ident_span = orig_ident.span;
+            let decl = self.extern_arenas.lock().alloc_decl(DeclData {
+                kind: DeclKind::Def(res),
+                ambiguity: CmCell::new(ambig),
+                initial_vis: vis,
+                ambiguity_vis_max: CmCell::new(None),
+                ambiguity_vis_min: CmCell::new(None),
                 span,
                 expansion,
-                ambig,
-            )
+                parent_module: Some(parent.to_module()),
+            });
+            let key =
+                BindingKey::new_disambiguated(ident, ns, || (child_index + 1).try_into().unwrap());
+            if resolutions
+                .entry(key)
+                .or_insert_with(|| self.extern_arenas.lock().alloc_name_resolution(orig_ident_span))
+                .write_unchecked() // only 1 thread builds extern tables
+                .non_glob_decl
+                .replace(decl)
+                .is_some()
+            {
+                span_bug!(span, "an external binding was already defined");
+            }
         };
         match res {
             Res::Def(
@@ -535,7 +562,7 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
         vis: Visibility,
     ) {
         let current_module = self.parent_scope.module.expect_local();
-        let import = self.r.arenas.alloc_import(ImportData {
+        let import = self.r.arenas().alloc_import(ImportData {
             kind,
             parent_scope: self.parent_scope,
             module_path,
@@ -560,13 +587,13 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
                     self.r.per_ns(|this, ns| {
                         let key = BindingKey::new(IdentKey::new(target), ns);
                         this.resolution_or_default(current_module.to_module(), key, target.span)
-                            .borrow_mut(this)
+                            .write(this)
                             .single_imports
                             .insert(import);
                     });
                 }
             }
-            ImportKind::Glob { .. } => current_module.globs.borrow_mut(self.r).push(import),
+            ImportKind::Glob { .. } => current_module.globs.write(self.r).push(import),
             _ => unreachable!(),
         }
     }
@@ -736,7 +763,9 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
                     if let PathResult::Module(ModuleOrUniformRoot::Module(module)) = path_res {
                         self.r.prelude = Some(module);
                     } else {
-                        self.r.dcx().span_err(use_tree.span(), "cannot resolve a prelude import");
+                        self.r
+                            .dcx()
+                            .span_err(use_tree.span(), format!("cannot resolve a prelude import"));
                     }
                 }
             }
@@ -1018,11 +1047,12 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
         }
         .map(|module| {
             let used = self.process_macro_use_imports(item, module);
-            let decl = self.r.arenas.new_pub_def_decl(module.res().unwrap(), sp, expansion);
+            let decl =
+                self.r.extern_arenas.lock().new_pub_def_decl(module.res().unwrap(), sp, expansion);
             (used, Some(ModuleOrUniformRoot::Module(module)), decl)
         })
         .unwrap_or((true, None, self.r.dummy_decl));
-        let import = self.r.arenas.alloc_import(ImportData {
+        let import = self.r.extern_arenas.lock().alloc_import(ImportData {
             kind: ImportKind::ExternCrate {
                 source: orig_name,
                 target: orig_ident,
@@ -1159,7 +1189,7 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
         }
 
         let macro_use_import = |this: &Self, span, warn_private| {
-            this.r.arenas.alloc_import(ImportData {
+            this.r.arenas().alloc_import(ImportData {
                 kind: ImportKind::MacroUse { warn_private },
                 root_id: item.id,
                 parent_scope: this.parent_scope,
@@ -1254,8 +1284,8 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
     pub(crate) fn visit_invoc_in_module(&mut self, id: NodeId) -> MacroRulesScopeRef<'ra> {
         let invoc_id = self.visit_invoc(id);
         let module = self.parent_scope.module.expect_local();
-        module.unexpanded_invocations.borrow_mut(self.r).insert(invoc_id);
-        self.r.arenas.alloc_macro_rules_scope(MacroRulesScope::Invocation(invoc_id))
+        module.unexpanded_invocations.write(self.r).insert(invoc_id);
+        self.r.arenas().alloc_macro_rules_scope(MacroRulesScope::Invocation(invoc_id))
     }
 
     fn proc_macro_stub(
@@ -1328,7 +1358,7 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
             } else {
                 Visibility::Restricted(CRATE_DEF_ID)
             };
-            let decl = self.r.arenas.new_def_decl(
+            let decl = self.r.arenas().new_def_decl(
                 res,
                 vis.to_def_id(),
                 span,
@@ -1337,7 +1367,7 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
             );
             self.r.all_macro_rules.insert(ident.name);
             if is_macro_export {
-                let import = self.r.arenas.alloc_import(ImportData {
+                let import = self.r.arenas().alloc_import(ImportData {
                     kind: ImportKind::MacroExport,
                     root_id: item.id,
                     parent_scope: ParentScope {
@@ -1363,8 +1393,8 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
                 self.insert_unused_macro(orig_ident, def_id, item.id);
             }
             self.r.feed_visibility(feed, vis);
-            let scope = self.r.arenas.alloc_macro_rules_scope(MacroRulesScope::Def(
-                self.r.arenas.alloc_macro_rules_decl(MacroRulesDecl {
+            let scope = self.r.arenas().alloc_macro_rules_scope(MacroRulesScope::Def(
+                self.r.arenas().alloc_macro_rules_decl(MacroRulesDecl {
                     parent_macro_rules_scope: parent_scope.macro_rules,
                     decl,
                     ident,

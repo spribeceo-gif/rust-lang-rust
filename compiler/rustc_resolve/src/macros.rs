@@ -7,6 +7,7 @@ use std::sync::Arc;
 use rustc_ast::{self as ast, Crate, DelegationSuffixes, NodeId};
 use rustc_ast_pretty::pprust;
 use rustc_attr_parsing::AttributeParser;
+use rustc_data_structures::sync::RwLock;
 use rustc_errors::{Applicability, DiagCtxtHandle, StashKey};
 use rustc_expand::base::{
     Annotatable, DeriveResolution, Indeterminate, ResolverExpand, SyntaxExtension,
@@ -42,7 +43,7 @@ use crate::diagnostics::{
 use crate::hygiene::Macros20NormalizedSyntaxContext;
 use crate::imports::Import;
 use crate::{
-    BindingKey, CacheCell, CmResolver, Decl, DeclKind, DeriveData, Determinacy, Finalize, IdentKey,
+    BindingKey, CmResolver, Decl, DeclKind, DeriveData, Determinacy, Finalize, IdentKey,
     InvocationParent, ModuleKind, ModuleOrUniformRoot, ParentScope, PathResult, Res,
     ResolutionError, Resolver, ScopeSet, Segment, Used,
 };
@@ -80,7 +81,7 @@ pub(crate) enum MacroRulesScope<'ra> {
 /// This helps to avoid uncontrollable growth of `macro_rules!` scope chains,
 /// which usually grow linearly with the number of macro invocations
 /// in a module (including derives) and hurt performance.
-pub(crate) type MacroRulesScopeRef<'ra> = &'ra CacheCell<MacroRulesScope<'ra>>;
+pub(crate) type MacroRulesScopeRef<'ra> = &'ra RwLock<MacroRulesScope<'ra>>;
 
 /// Macro namespace is separated into two sub-namespaces, one for bang macros and
 /// one for attribute-like macros (attributes, derives).
@@ -191,7 +192,7 @@ impl<'ra, 'tcx> ResolverExpand for Resolver<'ra, 'tcx> {
         self.output_macro_rules_scopes.insert(expansion, output_macro_rules_scope);
 
         let module = parent_scope.module.expect_local();
-        module.unexpanded_invocations.borrow_mut(self).remove(&expansion);
+        module.unexpanded_invocations.write(self).remove(&expansion);
         if let Some(unexpanded_invocations) =
             self.impl_unexpanded_invocations.get_mut(&self.invocation_parent(expansion))
         {
@@ -266,7 +267,7 @@ impl<'ra, 'tcx> ResolverExpand for Resolver<'ra, 'tcx> {
         let (mut derives, mut inner_attr, mut deleg_impl) = (&[][..], false, None);
         let (path, kind) = match invoc.kind {
             InvocationKind::Attr { ref attr, derives: ref attr_derives, .. } => {
-                derives = self.arenas.alloc_ast_paths(attr_derives);
+                derives = self.arenas().alloc_ast_paths(attr_derives);
                 inner_attr = attr.style == ast::AttrStyle::Inner;
                 (&attr.get_normal_item().path, MacroKind::Attr)
             }
@@ -445,7 +446,7 @@ impl<'ra, 'tcx> ResolverExpand for Resolver<'ra, 'tcx> {
             .iter()
             .map(|&(_, ident, orig_ident_span)| {
                 let res = Res::NonMacroAttr(NonMacroAttrKind::DeriveHelper);
-                let decl = self.arenas.new_pub_def_decl(res, orig_ident_span, expn_id);
+                let decl = self.arenas().new_pub_def_decl(res, orig_ident_span, expn_id);
                 (ident, orig_ident_span, decl)
             })
             .collect();
@@ -831,7 +832,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 PathResult::Module(..) => unreachable!(),
             };
 
-            self.multi_segment_macro_resolutions.borrow_mut(&self).push((
+            self.multi_segment_macro_resolutions.write(&self).push((
                 path,
                 path_span,
                 kind,
@@ -858,7 +859,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 return Err(Determinacy::Undetermined);
             }
 
-            self.single_segment_macro_resolutions.borrow_mut(&self).push((
+            self.single_segment_macro_resolutions.write(&self).push((
                 path[0].ident,
                 kind,
                 *parent_scope,
@@ -882,7 +883,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             Some((impl_def_id, star_span)) => match res {
                 Res::Def(DefKind::Trait, def_id) => {
                     let edition = self.tcx.sess.edition();
-                    Some(self.arenas.alloc_macro(SyntaxExtension::glob_delegation(
+                    Some(self.arenas().alloc_macro(SyntaxExtension::glob_delegation(
                         def_id,
                         impl_def_id,
                         star_span,
@@ -1175,7 +1176,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             // Try to resolve our ident ignoring `macro_rules` scopes.
             // If such resolution is successful and gives the same result
             // (e.g. if the macro is re-imported), then silence the lint.
-            let no_macro_rules = self.arenas.alloc_macro_rules_scope(MacroRulesScope::Empty);
+            let no_macro_rules = self.arenas().alloc_macro_rules_scope(MacroRulesScope::Empty);
             let ident = path.segments[0].ident;
             let fallback_binding = self.reborrow().resolve_ident_in_scope_set(
                 ident,

@@ -21,10 +21,9 @@
 #![recursion_limit = "256"]
 // tidy-alphabetical-end
 
-use std::cell::Ref;
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::{fmt, mem};
 
 use diagnostics::{ParamKindInEnumDiscriminant, ParamKindInNonTrivialAnonConst};
@@ -47,7 +46,9 @@ use rustc_ast::{
 use rustc_data_structures::fx::{FxHashMap, FxHashSet, FxIndexMap, FxIndexSet, default};
 use rustc_data_structures::intern::Interned;
 use rustc_data_structures::steal::Steal;
-use rustc_data_structures::sync::{FreezeReadGuard, FreezeWriteGuard};
+use rustc_data_structures::sync::{
+    FreezeReadGuard, FreezeWriteGuard, Lock, LockGuard, ReadGuard, RwLock,
+};
 use rustc_data_structures::unord::{UnordItems, UnordMap, UnordSet};
 use rustc_errors::{Applicability, Diag, ErrCode, ErrorGuaranteed, LintBuffer};
 use rustc_expand::base::{DeriveResolution, SyntaxExtension, SyntaxExtensionKind};
@@ -79,7 +80,7 @@ use tracing::{debug, instrument};
 
 use crate::error_helper::OnUnknownData;
 use crate::imports::NameResolutionRef;
-use crate::ref_mut::{CmCell, CmRefCell};
+use crate::ref_mut::{CmCell, CmRwLock};
 
 mod build_reduced_graph;
 mod check_unused;
@@ -632,7 +633,7 @@ impl BindingKey {
     }
 }
 
-type Resolutions<'ra> = CmRefCell<FxIndexMap<BindingKey, NameResolutionRef<'ra>>>;
+type Resolutions<'ra> = CmRwLock<FxIndexMap<BindingKey, NameResolutionRef<'ra>>>;
 
 /// One node in the tree of modules.
 ///
@@ -655,21 +656,21 @@ struct ModuleData<'ra> {
     /// Resolutions in modules from other crates are not populated until accessed.
     lazy_resolutions: Resolutions<'ra>,
     /// True if this is a module from other crate that needs to be populated on access.
-    populate_on_access: CacheCell<bool>,
+    populate_on_access: Once,
     /// Used to disambiguate underscore items (`const _: T = ...`) in the module.
     underscore_disambiguator: CmCell<u32>,
 
     /// Macro invocations that can expand into items in this module.
-    unexpanded_invocations: CmRefCell<FxHashSet<LocalExpnId>>,
+    unexpanded_invocations: CmRwLock<FxHashSet<LocalExpnId>>,
 
     /// Whether `#[no_implicit_prelude]` is active.
     no_implicit_prelude: bool,
 
-    glob_importers: CmRefCell<Vec<Import<'ra>>>,
-    globs: CmRefCell<Vec<Import<'ra>>>,
+    glob_importers: CmRwLock<Vec<Import<'ra>>>,
+    globs: CmRwLock<Vec<Import<'ra>>>,
 
     /// Used to memoize the traits in this module for faster searches through all traits in scope.
-    traits: CmRefCell<
+    traits: CmRwLock<
         Option<Box<[(Symbol, Decl<'ra>, Option<Module<'ra>>, bool /* lint ambiguous */)]>>,
     >,
 
@@ -722,7 +723,6 @@ impl<'ra> ModuleData<'ra> {
         vis: Visibility<DefId>,
         arenas: &'ra ResolverArenas<'ra>,
     ) -> Self {
-        let is_foreign = !kind.is_local();
         let self_decl = match kind {
             ModuleKind::Def(def_kind, def_id, ..) => {
                 let expn_id = expansion.as_local().unwrap_or(LocalExpnId::ROOT);
@@ -734,13 +734,13 @@ impl<'ra> ModuleData<'ra> {
             parent,
             kind,
             lazy_resolutions: Default::default(),
-            populate_on_access: CacheCell::new(is_foreign),
+            populate_on_access: Once::new(),
             underscore_disambiguator: CmCell::new(0),
             unexpanded_invocations: Default::default(),
             no_implicit_prelude,
-            glob_importers: CmRefCell::new(Vec::new()),
-            globs: CmRefCell::new(Vec::new()),
-            traits: CmRefCell::new(None),
+            glob_importers: CmRwLock::new(Vec::new()),
+            globs: CmRwLock::new(Vec::new()),
+            traits: CmRwLock::new(None),
             span,
             expansion,
             self_decl,
@@ -768,7 +768,7 @@ impl<'ra> ModuleData<'ra> {
     }
 
     fn has_unexpanded_invocations(&self) -> bool {
-        !self.unexpanded_invocations.borrow().is_empty()
+        !self.unexpanded_invocations.read().is_empty()
     }
 
     fn res(&self) -> Option<Res> {
@@ -792,8 +792,8 @@ impl<'ra> Module<'ra> {
         resolver: &R,
         mut f: impl FnMut(&R, IdentKey, Span, Namespace, Decl<'ra>),
     ) {
-        for (key, name_resolution) in resolver.as_ref().resolutions(self).borrow().iter() {
-            let name_resolution = name_resolution.borrow();
+        for (key, name_resolution) in resolver.as_ref().resolutions(self).read().iter() {
+            let name_resolution = name_resolution.read();
             if let Some(decl) = name_resolution.best_decl() {
                 f(resolver, key.ident, name_resolution.orig_ident_span, key.ns, decl);
             }
@@ -805,8 +805,8 @@ impl<'ra> Module<'ra> {
         resolver: &mut R,
         mut f: impl FnMut(&mut R, IdentKey, Span, Namespace, Decl<'ra>),
     ) {
-        for (key, name_resolution) in resolver.as_mut().resolutions(self).borrow().iter() {
-            let name_resolution = name_resolution.borrow();
+        for (key, name_resolution) in resolver.as_mut().resolutions(self).read().iter() {
+            let name_resolution = name_resolution.read();
             if let Some(decl) = name_resolution.best_decl() {
                 f(resolver, key.ident, name_resolution.orig_ident_span, key.ns, decl);
             }
@@ -815,7 +815,7 @@ impl<'ra> Module<'ra> {
 
     /// This modifies `self` in place. The traits will be stored in `self.traits`.
     fn ensure_traits<'tcx>(self, resolver: &Resolver<'ra, 'tcx>) {
-        let mut traits = self.traits.borrow_mut(resolver.as_ref());
+        let mut traits = self.traits.write(resolver.as_ref());
         if traits.is_none() {
             let mut collected_traits = Vec::new();
             self.for_each_child(resolver, |r, ident, _, ns, binding| {
@@ -932,12 +932,13 @@ impl<'ra> ExternModule<'ra> {
         expn_id: ExpnId,
         span: Span,
         no_implicit_prelude: bool,
-        arenas: &'ra ResolverArenas<'ra>,
+        extern_arenas: LockGuard<'_, &'ra ResolverArenas<'ra>>,
     ) -> ExternModule<'ra> {
         assert!(!kind.is_local());
         let parent = parent.map(|m| m.to_module());
-        let data = ModuleData::new(parent, kind, expn_id, span, no_implicit_prelude, vis, arenas);
-        ExternModule(Interned::new_unchecked(arenas.modules.alloc(data)))
+        let data =
+            ModuleData::new(parent, kind, expn_id, span, no_implicit_prelude, vis, *extern_arenas);
+        ExternModule(Interned::new_unchecked(extern_arenas.modules.alloc(data)))
     }
 
     fn to_module(self) -> Module<'ra> {
@@ -1266,7 +1267,7 @@ struct ExternPreludeEntry<'ra> {
     item_decl: Option<(Decl<'ra>, Span, /* introduced by item */ bool)>,
     /// Name declaration from an `--extern` flag, lazily populated on first use.
     flag_decl: Option<
-        CacheCell<(
+        RwLock<(
             PendingDecl<'ra>,
             /* finalized */ bool,
             /* open flag (namespaced crate) */ bool,
@@ -1282,14 +1283,14 @@ impl ExternPreludeEntry<'_> {
     fn flag() -> Self {
         ExternPreludeEntry {
             item_decl: None,
-            flag_decl: Some(CacheCell::new((PendingDecl::Pending, false, false))),
+            flag_decl: Some(RwLock::new((PendingDecl::Pending, false, false))),
         }
     }
 
     fn open_flag() -> Self {
         ExternPreludeEntry {
             item_decl: None,
-            flag_decl: Some(CacheCell::new((PendingDecl::Pending, false, true))),
+            flag_decl: Some(RwLock::new((PendingDecl::Pending, false, true))),
         }
     }
 
@@ -1391,7 +1392,7 @@ pub struct Resolver<'ra, 'tcx> {
     /// Eagerly populated map of all local non-block modules.
     local_module_map: FxIndexMap<LocalDefId, LocalModule<'ra>>,
     /// Lazily populated cache of modules loaded from external crates.
-    extern_module_map: CacheRefCell<FxIndexMap<DefId, ExternModule<'ra>>>,
+    extern_module_map: RwLock<FxIndexMap<DefId, ExternModule<'ra>>>,
 
     /// Maps glob imports to the names of items actually imported.
     glob_map: FxIndexMap<LocalDefId, FxIndexSet<Symbol>>,
@@ -1413,6 +1414,8 @@ pub struct Resolver<'ra, 'tcx> {
     macro_expanded_macro_export_errors: BTreeSet<(Span, Span)> = BTreeSet::new(),
 
     arenas: &'ra ResolverArenas<'ra>,
+    // Anything related to external crates
+    extern_arenas: Lock<&'ra ResolverArenas<'ra>>,
     dummy_decl: Decl<'ra>,
     builtin_type_decls: FxHashMap<Symbol, Decl<'ra>>,
     builtin_attr_decls: FxHashMap<Symbol, Decl<'ra>>,
@@ -1424,7 +1427,7 @@ pub struct Resolver<'ra, 'tcx> {
     /// Eagerly populated map of all local macro definitions.
     local_macro_map: FxHashMap<LocalDefId, &'ra Arc<SyntaxExtension>> = default::fx_hash_map(),
     /// Lazily populated cache of macro definitions loaded from external crates.
-    extern_macro_map: CacheRefCell<FxHashMap<DefId, &'ra Arc<SyntaxExtension>>>,
+    extern_macro_map: RwLock<FxHashMap<DefId, &'ra Arc<SyntaxExtension>>>,
     dummy_ext_bang: &'ra Arc<SyntaxExtension>,
     dummy_ext_derive: &'ra Arc<SyntaxExtension>,
     non_macro_attr: &'ra Arc<SyntaxExtension>,
@@ -1436,9 +1439,9 @@ pub struct Resolver<'ra, 'tcx> {
     proc_macro_stubs: FxHashSet<LocalDefId> = default::fx_hash_set(),
     /// Traces collected during macro resolution and validated when it's complete.
     single_segment_macro_resolutions:
-        CmRefCell<Vec<(Ident, MacroKind, ParentScope<'ra>, Option<Decl<'ra>>, Option<Span>)>>,
+        CmRwLock<Vec<(Ident, MacroKind, ParentScope<'ra>, Option<Decl<'ra>>, Option<Span>)>>,
     multi_segment_macro_resolutions:
-        CmRefCell<Vec<(Vec<Segment>, Span, MacroKind, ParentScope<'ra>, Option<Res>, Namespace)>>,
+        CmRwLock<Vec<(Vec<Segment>, Span, MacroKind, ParentScope<'ra>, Option<Res>, Namespace)>>,
     builtin_attrs: Vec<(Ident, ParentScope<'ra>)> = Vec::new(),
     /// `derive(Copy)` marks items they are applied to so they are treated specially later.
     /// Derive macros cannot modify the item themselves and have to store the markers in the global
@@ -1553,7 +1556,7 @@ pub struct Resolver<'ra, 'tcx> {
 pub struct ResolverArenas<'ra> {
     modules: TypedArena<ModuleData<'ra>>,
     imports: TypedArena<ImportData<'ra>>,
-    name_resolutions: TypedArena<CmRefCell<NameResolution<'ra>>>,
+    name_resolutions: TypedArena<CmRwLock<NameResolution<'ra>>>,
     ast_paths: TypedArena<ast::Path>,
     macros: TypedArena<Arc<SyntaxExtension>>,
     dropless: DroplessArena,
@@ -1592,11 +1595,11 @@ impl<'ra> ResolverArenas<'ra> {
     }
     fn alloc_name_resolution(&'ra self, orig_ident_span: Span) -> NameResolutionRef<'ra> {
         Interned::new_unchecked(
-            self.name_resolutions.alloc(CmRefCell::new(NameResolution::new(orig_ident_span))),
+            self.name_resolutions.alloc(CmRwLock::new(NameResolution::new(orig_ident_span))),
         )
     }
     fn alloc_macro_rules_scope(&'ra self, scope: MacroRulesScope<'ra>) -> MacroRulesScopeRef<'ra> {
-        self.dropless.alloc(CacheCell::new(scope))
+        self.dropless.alloc(RwLock::new(scope))
     }
     fn alloc_macro_rules_decl(&'ra self, decl: MacroRulesDecl<'ra>) -> &'ra MacroRulesDecl<'ra> {
         self.dropless.alloc(decl)
@@ -1764,6 +1767,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         crate_span: Span,
         current_crate_outer_attr_insert_span: Span,
         arenas: &'ra ResolverArenas<'ra>,
+        extern_arenas: &'ra ResolverArenas<'ra>,
     ) -> Resolver<'ra, 'tcx> {
         let root_def_id = CRATE_DEF_ID.to_def_id();
         let graph_root = LocalModule::new(
@@ -1819,6 +1823,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             maybe_unused_trait_imports: Default::default(),
 
             arenas,
+            extern_arenas: Lock::new(extern_arenas),
             dummy_decl: arenas.new_pub_def_decl(Res::Err, DUMMY_SP, LocalExpnId::ROOT),
             builtin_type_decls: PrimTy::ALL
                 .iter()
@@ -1883,6 +1888,16 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         resolver
     }
 
+    // Safety check to make sure we don't allocate during speculative resolution.
+    // The arenas are not concurrency safe.
+    #[track_caller]
+    fn arenas(&self) -> &'ra ResolverArenas<'ra> {
+        if self.assert_speculative {
+            panic!("Not allowed to access `arenas` during speculative resolution");
+        }
+        self.arenas
+    }
+
     fn new_local_module(
         &mut self,
         parent: Option<LocalModule<'ra>>,
@@ -1894,33 +1909,11 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         let vis =
             kind.opt_def_id().map_or(Visibility::Public, |def_id| self.tcx.visibility(def_id));
         let module =
-            LocalModule::new(parent, kind, vis, expn_id, span, no_implicit_prelude, self.arenas);
+            LocalModule::new(parent, kind, vis, expn_id, span, no_implicit_prelude, self.arenas());
         self.local_modules.push(module);
         if let Some(def_id) = module.opt_def_id() {
             self.local_module_map.insert(def_id.expect_local(), module);
         }
-        module
-    }
-
-    fn new_extern_module(
-        &self,
-        parent: Option<ExternModule<'ra>>,
-        kind: ModuleKind,
-        expn_id: ExpnId,
-        span: Span,
-        no_implicit_prelude: bool,
-    ) -> ExternModule<'ra> {
-        let def_id = kind.def_id();
-        let module = ExternModule::new(
-            parent,
-            kind,
-            self.tcx.visibility(def_id),
-            expn_id,
-            span,
-            no_implicit_prelude,
-            self.arenas,
-        );
-        self.extern_module_map.borrow_mut().insert(def_id, module);
         module
     }
 
@@ -1942,7 +1935,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         &mut self.lint_buffer
     }
 
-    pub fn arenas() -> ResolverArenas<'ra> {
+    pub fn new_arenas() -> ResolverArenas<'ra> {
         Default::default()
     }
 
@@ -2142,7 +2135,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         found_traits: &mut Vec<TraitCandidate<'tcx>>,
     ) {
         module.ensure_traits(self);
-        let traits = module.traits.borrow();
+        let traits = module.traits.read();
         for &(trait_name, trait_binding, trait_module, lint_ambiguous) in
             traits.as_ref().unwrap().iter()
         {
@@ -2167,7 +2160,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         match (trait_module, assoc_item) {
             (Some(trait_module), Some((name, ns))) => self
                 .resolutions(trait_module)
-                .borrow()
+                .read()
                 .iter()
                 .any(|(key, _name_resolution)| key.ns == ns && key.ident.name == name),
             _ => true,
@@ -2193,9 +2186,12 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
     }
 
     fn resolutions(&self, module: Module<'ra>) -> &'ra Resolutions<'ra> {
-        if module.populate_on_access.get() {
-            module.populate_on_access.set(false);
-            self.build_reduced_graph_external(module.expect_extern());
+        if !module.is_local() {
+            // as long as 1 thread is building this external table, all other threads will wait
+            module.populate_on_access.call_once(|| {
+                *module.lazy_resolutions.write_unchecked() =
+                    self.build_reduced_graph_external(module.expect_extern());
+            });
         }
         &module.0.0.lazy_resolutions
     }
@@ -2204,10 +2200,11 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         &self,
         module: Module<'ra>,
         key: BindingKey,
-    ) -> Option<Ref<'ra, NameResolution<'ra>>> {
-        self.resolutions(module).borrow().get(&key).map(|resolution| resolution.0.borrow())
+    ) -> Option<ReadGuard<'ra, NameResolution<'ra>>> {
+        self.resolutions(module).read().get(&key).map(|resolution| resolution.0.read())
     }
 
+    #[track_caller]
     fn resolution_or_default(
         &self,
         module: Module<'ra>,
@@ -2216,9 +2213,9 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
     ) -> NameResolutionRef<'ra> {
         *self
             .resolutions(module)
-            .borrow_mut_unchecked()
+            .write(self)
             .entry(key)
-            .or_insert_with(|| self.arenas.alloc_name_resolution(orig_ident_span))
+            .or_insert_with(|| self.arenas().alloc_name_resolution(orig_ident_span))
     }
 
     /// Test if AmbiguityError ambi is any identical to any one inside ambiguity_errors
@@ -2260,7 +2257,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 // even without the problematic `macro_use` import.
                 let found_in_stdlib_prelude = self.prelude.is_some_and(|prelude| {
                     let empty_module = self.empty_module;
-                    let arenas = self.arenas;
+                    let arenas = self.arenas();
                     self.cm()
                         .maybe_resolve_ident_in_module(
                             ModuleOrUniformRoot::Module(prelude),
@@ -2447,7 +2444,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
     ) -> Option<Decl<'ra>> {
         let entry = self.extern_prelude.get(&ident);
         entry.and_then(|entry| entry.flag_decl.as_ref()).and_then(|flag_decl| {
-            let (pending_decl, finalized, is_open) = flag_decl.get();
+            let (pending_decl, finalized, is_open) = *flag_decl.read();
             let decl = match pending_decl {
                 PendingDecl::Ready(decl) => {
                     if finalize && !finalized && !is_open {
@@ -2463,7 +2460,11 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     debug_assert!(!finalized);
                     if is_open {
                         let res = Res::OpenMod(ident.name);
-                        Some(self.arenas.new_pub_def_decl(res, DUMMY_SP, LocalExpnId::ROOT))
+                        Some(self.extern_arenas.lock().new_pub_def_decl(
+                            res,
+                            DUMMY_SP,
+                            LocalExpnId::ROOT,
+                        ))
                     } else {
                         let crate_id = if finalize {
                             self.cstore_mut().process_path_extern(
@@ -2477,12 +2478,16 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                         crate_id.map(|crate_id| {
                             let def_id = crate_id.as_def_id();
                             let res = Res::Def(DefKind::Mod, def_id);
-                            self.arenas.new_pub_def_decl(res, DUMMY_SP, LocalExpnId::ROOT)
+                            self.extern_arenas.lock().new_pub_def_decl(
+                                res,
+                                DUMMY_SP,
+                                LocalExpnId::ROOT,
+                            )
                         })
                     }
                 }
             };
-            flag_decl.set((PendingDecl::Ready(decl), finalize || finalized, is_open));
+            *flag_decl.write() = (PendingDecl::Ready(decl), finalize || finalized, is_open);
             decl.or_else(|| finalize.then_some(self.dummy_decl))
         })
     }
@@ -2622,7 +2627,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
 
         let module = self.graph_root;
         let ident = Ident::with_dummy_span(sym::main);
-        let parent_scope = &ParentScope::module(module, self.arenas);
+        let parent_scope = &ParentScope::module(module, self.arenas());
 
         let Ok(name_binding) = self.cm().maybe_resolve_ident_in_module(
             ModuleOrUniformRoot::Module(module.to_module()),
@@ -2821,46 +2826,58 @@ pub fn provide(providers: &mut Providers) {
 /// Prefer constructing it through [`Resolver::cm`] to ensure correctness.
 type CmResolver<'r, 'ra, 'tcx> = ref_mut::RefOrMut<'r, Resolver<'ra, 'tcx>>;
 
-// FIXME: These are cells for caches that can be populated even during speculative resolution,
-// and should be replaced with mutexes, atomics, or other synchronized data when migrating to
-// parallel name resolution.
-use std::cell::{Cell as CacheCell, RefCell as CacheRefCell};
-
 mod ref_mut {
-    use std::cell::{BorrowMutError, Cell, Ref, RefCell, RefMut};
-    use std::fmt;
+    use std::cell::Cell;
+    use std::marker::PhantomData;
     use std::ops::Deref;
+    use std::{fmt, mem};
+
+    use rustc_data_structures::sync::{DynSend, DynSync, ReadGuard, RwLock, WriteGuard};
 
     use crate::Resolver;
 
     /// A wrapper around a mutable reference that conditionally allows mutable access.
     pub(crate) struct RefOrMut<'a, T> {
-        p: &'a mut T,
+        p: *mut T,
         mutable: bool,
+        _marker: PhantomData<&'a mut T>,
     }
+
+    // SAFETY: these are safe because we never allow mutable access to the underlying
+    // `T` unless the user specifies that it is mutable.
+    // FIXME: make sure we never construct a mutable `RefOrMut` that is used in Send/Sync contexts?
+    unsafe impl<'a, T> DynSync for RefOrMut<'a, T> {}
+    unsafe impl<'a, T> DynSend for RefOrMut<'a, T> {}
 
     impl<'a, T> Deref for RefOrMut<'a, T> {
         type Target = T;
 
         fn deref(&self) -> &Self::Target {
-            self.p
+            // SAFETY: `RefOrMUt` is only constructable through a `&mut T`.
+            unsafe { self.p.as_ref_unchecked() }
         }
     }
 
     impl<'a, T> AsRef<T> for RefOrMut<'a, T> {
         fn as_ref(&self) -> &T {
-            self.p
+            // SAFETY: `RefOrMUt` is only constructable through a `&mut T`.
+            unsafe { self.p.as_ref_unchecked() }
         }
     }
 
     impl<'a, T> RefOrMut<'a, T> {
         pub(crate) fn new(p: &'a mut T, mutable: bool) -> Self {
-            RefOrMut { p, mutable }
+            RefOrMut { p, mutable, _marker: PhantomData }
+        }
+
+        pub(crate) fn reborrow_ref(&self) -> RefOrMut<'_, T> {
+            assert!(!self.mutable);
+            RefOrMut { p: self.p, mutable: self.mutable, _marker: PhantomData }
         }
 
         /// This is needed because this wraps a `&mut T` and is therefore not `Copy`.
         pub(crate) fn reborrow(&mut self) -> RefOrMut<'_, T> {
-            RefOrMut { p: self.p, mutable: self.mutable }
+            RefOrMut { p: self.p, mutable: self.mutable, _marker: PhantomData }
         }
 
         /// Returns a mutable reference to the inner value if allowed.
@@ -2871,7 +2888,9 @@ mod ref_mut {
         pub(crate) fn get_mut(&mut self) -> &mut T {
             match self.mutable {
                 false => panic!("can't mutably borrow speculative resolver"),
-                true => self.p,
+                // SAFETY: `RefOrMut` is only constructable through a `&mut T` and we
+                // have tested that it may indeed be used as a `&mut T` in this match.
+                true => unsafe { self.p.as_mut_unchecked() },
             }
         }
     }
@@ -2879,6 +2898,11 @@ mod ref_mut {
     /// A wrapper around a [`Cell`] that only allows mutation based on a condition in the resolver.
     #[derive(Default)]
     pub(crate) struct CmCell<T>(Cell<T>);
+
+    /// SAFETY: `CmCell` is used within the resolver to make sure we do not mutate during
+    /// speculative resolution. This is run in parallel, thus we never mutate when in "parallel"
+    /// mode. It is thus safe to implement `DynSync`.
+    unsafe impl<T> DynSync for CmCell<T> {}
 
     impl<T: Copy + fmt::Debug> fmt::Debug for CmCell<T> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -2923,53 +2947,56 @@ mod ref_mut {
         }
     }
 
-    /// A wrapper around a [`RefCell`] that only allows mutable borrows based on a condition in the resolver.
+    /// A wrapper around a [`RwLock`] that only allows writes (mutable borrows) based on a condition in the resolver.
     #[derive(Default)]
-    pub(crate) struct CmRefCell<T>(RefCell<T>);
+    pub(crate) struct CmRwLock<T>(RwLock<T>);
 
-    impl<T> CmRefCell<T> {
-        pub(crate) const fn new(value: T) -> CmRefCell<T> {
-            CmRefCell(RefCell::new(value))
+    /// SAFETY: We wrap a `RwLock`.
+    unsafe impl<T> DynSync for CmRwLock<T> {}
+
+    impl<T> CmRwLock<T> {
+        pub(crate) fn new(value: T) -> CmRwLock<T> {
+            CmRwLock(RwLock::new(value))
         }
 
         #[track_caller]
         // FIXME: this should be eliminated in the process of migration
         // to parallel name resolution.
-        pub(crate) fn borrow_mut_unchecked(&self) -> RefMut<'_, T> {
-            self.0.borrow_mut()
+        pub(crate) fn write_unchecked(&self) -> WriteGuard<'_, T> {
+            self.0.write()
         }
 
         #[track_caller]
-        pub(crate) fn borrow_mut<'ra, 'tcx>(&self, r: &Resolver<'ra, 'tcx>) -> RefMut<'_, T> {
+        pub(crate) fn write<'ra, 'tcx>(&self, r: &Resolver<'ra, 'tcx>) -> WriteGuard<'_, T> {
             if r.assert_speculative {
-                panic!("not allowed to mutably borrow a `CmRefCell` during speculative resolution");
+                panic!("not allowed to mutably borrow a `CmRwLock` during speculative resolution");
             }
-            self.0.borrow_mut()
+            self.0.write()
         }
 
         #[track_caller]
-        pub(crate) fn try_borrow_mut<'ra, 'tcx>(
+        pub(crate) fn try_write<'ra, 'tcx>(
             &self,
             r: &Resolver<'ra, 'tcx>,
-        ) -> Result<RefMut<'_, T>, BorrowMutError> {
+        ) -> Result<WriteGuard<'_, T>, ()> {
             if r.assert_speculative {
-                panic!("not allowed to mutably borrow a `CmRefCell` during speculative resolution");
+                panic!("not allowed to mutably borrow a `CmRwLock` during speculative resolution");
             }
-            self.0.try_borrow_mut()
+            self.0.try_write()
         }
 
         #[track_caller]
-        pub(crate) fn borrow(&self) -> Ref<'_, T> {
-            self.0.borrow()
+        pub(crate) fn read(&self) -> ReadGuard<'_, T> {
+            self.0.read()
         }
     }
 
-    impl<T: Default> CmRefCell<T> {
+    impl<T: Default> CmRwLock<T> {
         pub(crate) fn take<'ra, 'tcx>(&self, r: &Resolver<'ra, 'tcx>) -> T {
             if r.assert_speculative {
-                panic!("not allowed to mutate a CmRefCell during speculative resolution");
+                panic!("not allowed to mutate a CmRwLock during speculative resolution");
             }
-            self.0.take()
+            mem::take(&mut *self.0.write())
         }
     }
 }
