@@ -452,7 +452,7 @@ mod ignore_attribute {}
 /// It is an equivalent of the `allow` attribute, except that it will fail compilation if the `expect`ed lint
 /// wasn't emitted.
 ///
-/// `expect` can be overridden by `warn`, `allow`, `deny` and, `forbid`.
+/// `expect` can be overridden by `warn`, `allow`, `deny`, and `forbid`.
 ///
 /// Example:
 ///
