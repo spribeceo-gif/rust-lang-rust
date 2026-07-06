@@ -203,42 +203,70 @@ impl<'tcx> InferCtxt<'tcx> {
         std::mem::take(&mut self.inner.borrow_mut().region_assumptions)
     }
 
+    #[instrument(level = "debug", skip(self, outlives_env, span))]
     pub fn destructure_solver_region_constraints_for_regionck(
         &self,
         outlives_env: &OutlivesEnvironment<'tcx>,
         span: Span,
     ) {
-        let assumptions = rustc_type_ir::region_constraint::Assumptions::new(
-            outlives_env.known_type_outlives().into_iter().cloned().collect(),
-            outlives_env.free_region_map().relation.clone(),
+        assert!(self.tcx.assumptions_on_binders());
+        assert!(self.next_trait_solver());
+
+        debug!("{:?}", outlives_env.region_bound_pairs());
+
+
+
+        let assumptions =
+            rustc_type_ir::region_constraint::Assumptions::new_from_inverse_region_outlives(
+                outlives_env
+                    .region_bound_pairs()
+                    .into_iter()
+                    .map(|outlives| ty::Binder::dummy(ty::OutlivesPredicate(outlives.0.to_ty(self.tcx), outlives.1)))
+                    .chain(
+                        outlives_env.known_type_outlives().into_iter().cloned(),
+                    )
+                    .collect(),
+                outlives_env.free_region_map().relation.clone(),
+            );
+        let constraint = self.inner.borrow().solver_region_constraint_storage.get_constraint();
+        let constraint = rustc_type_ir::region_constraint::eagerly_handle_placeholders_in_root(
+            self,
+            constraint,
+            &assumptions,
         );
-        self.destructure_solver_region_constraints(assumptions, self, span);
+
+        if constraint.is_false() {
+            let mut diag = self.dcx().struct_span_err(
+                span,
+                "unsatisfied lifetime constraint from -Zassumptions-on-binders :3",
+            );
+            diag.note("meoow :c");
+            diag.emit();
+        } else if constraint.is_true() {
+            // OK!
+        } else {
+            let mut diag = self.dcx()
+                .struct_span_err(span, "unable to satisfy constraints involving placeholders due to unknown implied bounds");
+            diag.note("meowing :c");
+            diag.emit();
+        }
     }
 
     pub fn destructure_solver_region_constraints_for_borrowck(
         &self,
         // this is always ConstraintConversion but lol
-        conversion: impl TypeOutlivesDelegate<'tcx>,
+        mut conversion: impl TypeOutlivesDelegate<'tcx>,
         known_type_outlives: &[PolyTypeOutlivesPredicate<'tcx>],
         region_outlives: TransitiveRelation<RegionVid>,
         span: Span,
     ) {
+        assert!(self.tcx.assumptions_on_binders());
+        assert!(self.next_trait_solver());
+
         let assumptions = rustc_type_ir::region_constraint::Assumptions::new(
             known_type_outlives.into_iter().cloned().collect(),
             region_outlives.maybe_map(|r| Some(Region::new_var(self.tcx, r))).unwrap(),
         );
-        self.destructure_solver_region_constraints(assumptions, conversion, span);
-    }
-
-    #[instrument(level = "debug", skip(self, conversion))]
-    pub fn destructure_solver_region_constraints(
-        &self,
-        assumptions: rustc_type_ir::region_constraint::Assumptions<TyCtxt<'tcx>>,
-        mut conversion: impl TypeOutlivesDelegate<'tcx>,
-        span: Span,
-    ) {
-        assert!(self.tcx.assumptions_on_binders());
-        assert!(self.next_trait_solver());
 
         let origin = SubregionOrigin::SolverRegionConstraint(span);
         let category = origin.to_constraint_category();
