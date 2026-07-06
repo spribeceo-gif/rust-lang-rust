@@ -16,8 +16,7 @@ LL | pub struct ForeignType<T>(pub T);
    | ------------------------- doesn't satisfy `ForeignType<u8>: Clone`
    |
    = note: the following trait bounds were not satisfied:
-           `u8: DoNotMentionThis`
-           which is required by `ForeignType<u8>: Clone`
+           `ForeignType<u8>: Clone`
 
 error[E0277]: the trait bound `LocalType<u8>: Clone` is not satisfied
   --> $DIR/method_call.rs:31:30
@@ -40,13 +39,10 @@ LL | pub struct LocalType<T>(pub T);
 LL |         let _ = l.clone();
    |                   ^^^^^ method cannot be called on `LocalType<u8>` due to unsatisfied trait bounds
    |
-note: trait bound `u8: DoNotMentionThis` was not satisfied
-  --> $DIR/method_call.rs:12:9
-   |
-LL | impl<T: DoNotMentionThis> Clone for LocalType<T> {
-   |         ^^^^^^^^^^^^^^^^  -----     ------------
-   |         |
-   |         unsatisfied trait bound introduced here
+   = note: the following trait bounds were not satisfied:
+           `LocalType<u8>: Clone`
+note: the trait `Clone` must be implemented
+  --> $SRC_DIR/core/src/clone.rs:LL:COL
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following trait defines an item `clone`, perhaps you need to implement it:
            candidate #1: `Clone`
