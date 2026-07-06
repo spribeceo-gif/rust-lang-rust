@@ -46,7 +46,7 @@ use rustc_ast::{
 use rustc_data_structures::fx::{FxHashMap, FxHashSet, FxIndexMap, FxIndexSet, default};
 use rustc_data_structures::intern::Interned;
 use rustc_data_structures::steal::Steal;
-use rustc_data_structures::sync::{FreezeReadGuard, FreezeWriteGuard};
+use rustc_data_structures::sync::{FreezeReadGuard, FreezeWriteGuard, Lock, LockGuard, RwLock};
 use rustc_data_structures::unord::{UnordItems, UnordMap, UnordSet};
 use rustc_errors::{Applicability, Diag, ErrCode, ErrorGuaranteed, LintBuffer};
 use rustc_expand::base::{DeriveResolution, SyntaxExtension, SyntaxExtensionKind};
@@ -931,12 +931,13 @@ impl<'ra> ExternModule<'ra> {
         expn_id: ExpnId,
         span: Span,
         no_implicit_prelude: bool,
-        arenas: &'ra ResolverArenas<'ra>,
+        extern_arenas: LockGuard<'_, &'ra ResolverArenas<'ra>>,
     ) -> ExternModule<'ra> {
         assert!(!kind.is_local());
         let parent = parent.map(|m| m.to_module());
-        let data = ModuleData::new(parent, kind, expn_id, span, no_implicit_prelude, vis, arenas);
-        ExternModule(Interned::new_unchecked(arenas.modules.alloc(data)))
+        let data =
+            ModuleData::new(parent, kind, expn_id, span, no_implicit_prelude, vis, *extern_arenas);
+        ExternModule(Interned::new_unchecked(extern_arenas.modules.alloc(data)))
     }
 
     fn to_module(self) -> Module<'ra> {
@@ -1390,7 +1391,7 @@ pub struct Resolver<'ra, 'tcx> {
     /// Eagerly populated map of all local non-block modules.
     local_module_map: FxIndexMap<LocalDefId, LocalModule<'ra>>,
     /// Lazily populated cache of modules loaded from external crates.
-    extern_module_map: CacheRefCell<FxIndexMap<DefId, ExternModule<'ra>>>,
+    extern_module_map: RwLock<FxIndexMap<DefId, ExternModule<'ra>>>,
 
     /// Maps glob imports to the names of items actually imported.
     glob_map: FxIndexMap<LocalDefId, FxIndexSet<Symbol>>,
@@ -1412,6 +1413,8 @@ pub struct Resolver<'ra, 'tcx> {
     macro_expanded_macro_export_errors: BTreeSet<(Span, Span)> = BTreeSet::new(),
 
     arenas: &'ra ResolverArenas<'ra>,
+    // Anything related to external crates
+    extern_arenas: Lock<&'ra ResolverArenas<'ra>>,
     dummy_decl: Decl<'ra>,
     builtin_type_decls: FxHashMap<Symbol, Decl<'ra>>,
     builtin_attr_decls: FxHashMap<Symbol, Decl<'ra>>,
@@ -1763,6 +1766,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         crate_span: Span,
         current_crate_outer_attr_insert_span: Span,
         arenas: &'ra ResolverArenas<'ra>,
+        extern_arenas: &'ra ResolverArenas<'ra>,
     ) -> Resolver<'ra, 'tcx> {
         let root_def_id = CRATE_DEF_ID.to_def_id();
         let graph_root = LocalModule::new(
@@ -1818,6 +1822,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             maybe_unused_trait_imports: Default::default(),
 
             arenas,
+            extern_arenas: Lock::new(extern_arenas),
             dummy_decl: arenas.new_pub_def_decl(Res::Err, DUMMY_SP, LocalExpnId::ROOT),
             builtin_type_decls: PrimTy::ALL
                 .iter()
@@ -1882,6 +1887,16 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         resolver
     }
 
+    // Safety check to make sure we don't allocate during speculative resolution.
+    // The arenas are not concurrency safe.
+    #[track_caller]
+    fn arenas(&self) -> &'ra ResolverArenas<'ra> {
+        if self.assert_speculative {
+            panic!("Not allowed to access `arenas` during speculative resolution");
+        }
+        self.arenas
+    }
+
     fn new_local_module(
         &mut self,
         parent: Option<LocalModule<'ra>>,
@@ -1893,33 +1908,11 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         let vis =
             kind.opt_def_id().map_or(Visibility::Public, |def_id| self.tcx.visibility(def_id));
         let module =
-            LocalModule::new(parent, kind, vis, expn_id, span, no_implicit_prelude, self.arenas);
+            LocalModule::new(parent, kind, vis, expn_id, span, no_implicit_prelude, self.arenas());
         self.local_modules.push(module);
         if let Some(def_id) = module.opt_def_id() {
             self.local_module_map.insert(def_id.expect_local(), module);
         }
-        module
-    }
-
-    fn new_extern_module(
-        &self,
-        parent: Option<ExternModule<'ra>>,
-        kind: ModuleKind,
-        expn_id: ExpnId,
-        span: Span,
-        no_implicit_prelude: bool,
-    ) -> ExternModule<'ra> {
-        let def_id = kind.def_id();
-        let module = ExternModule::new(
-            parent,
-            kind,
-            self.tcx.visibility(def_id),
-            expn_id,
-            span,
-            no_implicit_prelude,
-            self.arenas,
-        );
-        self.extern_module_map.borrow_mut().insert(def_id, module);
         module
     }
 
@@ -1941,7 +1934,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         &mut self.lint_buffer
     }
 
-    pub fn arenas() -> ResolverArenas<'ra> {
+    pub fn new_arenas() -> ResolverArenas<'ra> {
         Default::default()
     }
 
@@ -2194,7 +2187,9 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
     fn resolutions(&self, module: Module<'ra>) -> &'ra Resolutions<'ra> {
         if module.populate_on_access.get() {
             module.populate_on_access.set(false);
-            self.build_reduced_graph_external(module.expect_extern());
+            // unchecked because extern
+            *module.lazy_resolutions.borrow_mut_unchecked() =
+                self.build_reduced_graph_external(module.expect_extern());
         }
         &module.0.0.lazy_resolutions
     }
@@ -2215,9 +2210,9 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
     ) -> NameResolutionRef<'ra> {
         *self
             .resolutions(module)
-            .borrow_mut_unchecked()
+            .borrow_mut(self)
             .entry(key)
-            .or_insert_with(|| self.arenas.alloc_name_resolution(orig_ident_span))
+            .or_insert_with(|| self.arenas().alloc_name_resolution(orig_ident_span))
     }
 
     /// Test if AmbiguityError ambi is any identical to any one inside ambiguity_errors
@@ -2259,7 +2254,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 // even without the problematic `macro_use` import.
                 let found_in_stdlib_prelude = self.prelude.is_some_and(|prelude| {
                     let empty_module = self.empty_module;
-                    let arenas = self.arenas;
+                    let arenas = self.arenas();
                     self.cm()
                         .maybe_resolve_ident_in_module(
                             ModuleOrUniformRoot::Module(prelude),
@@ -2462,7 +2457,11 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     debug_assert!(!finalized);
                     if is_open {
                         let res = Res::OpenMod(ident.name);
-                        Some(self.arenas.new_pub_def_decl(res, DUMMY_SP, LocalExpnId::ROOT))
+                        Some(self.extern_arenas.lock().new_pub_def_decl(
+                            res,
+                            DUMMY_SP,
+                            LocalExpnId::ROOT,
+                        ))
                     } else {
                         let crate_id = if finalize {
                             self.cstore_mut().process_path_extern(
@@ -2621,7 +2620,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
 
         let module = self.graph_root;
         let ident = Ident::with_dummy_span(sym::main);
-        let parent_scope = &ParentScope::module(module, self.arenas);
+        let parent_scope = &ParentScope::module(module, self.arenas());
 
         let Ok(name_binding) = self.cm().maybe_resolve_ident_in_module(
             ModuleOrUniformRoot::Module(module.to_module()),

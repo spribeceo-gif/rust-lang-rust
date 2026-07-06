@@ -791,7 +791,8 @@ fn resolver_for_lowering_raw<'tcx>(
     &'tcx Steal<ast::Crate>,
     &'tcx ty::ResolverGlobalCtxt,
 ) {
-    let arenas = Resolver::arenas();
+    let arenas = Resolver::new_arenas();
+    let extern_arenas = Resolver::new_arenas();
     let _ = tcx.registered_tools(()); // Uses `crate_for_resolver`.
     let (krate, pre_configured_attrs) = tcx.crate_for_resolver(()).steal();
     let mut resolver = Resolver::new(
@@ -800,6 +801,7 @@ fn resolver_for_lowering_raw<'tcx>(
         krate.spans.inner_span,
         krate.spans.inject_use_span,
         &arenas,
+        &extern_arenas,
     );
     let krate = configure_and_expand(krate, &pre_configured_attrs, &mut resolver);
 

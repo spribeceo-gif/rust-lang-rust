@@ -574,7 +574,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     ) {
                         Ok((Some(ext), _)) => {
                             if ext.helper_attrs.contains(&ident.name) {
-                                let decl = self.arenas.new_pub_def_decl(
+                                let decl = self.arenas().new_pub_def_decl(
                                     Res::NonMacroAttr(NonMacroAttrKind::DeriveHelperCompat),
                                     derive.span,
                                     LocalExpnId::ROOT,

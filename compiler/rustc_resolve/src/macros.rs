@@ -266,7 +266,7 @@ impl<'ra, 'tcx> ResolverExpand for Resolver<'ra, 'tcx> {
         let (mut derives, mut inner_attr, mut deleg_impl) = (&[][..], false, None);
         let (path, kind) = match invoc.kind {
             InvocationKind::Attr { ref attr, derives: ref attr_derives, .. } => {
-                derives = self.arenas.alloc_ast_paths(attr_derives);
+                derives = self.arenas().alloc_ast_paths(attr_derives);
                 inner_attr = attr.style == ast::AttrStyle::Inner;
                 (&attr.get_normal_item().path, MacroKind::Attr)
             }
@@ -445,7 +445,7 @@ impl<'ra, 'tcx> ResolverExpand for Resolver<'ra, 'tcx> {
             .iter()
             .map(|&(_, ident, orig_ident_span)| {
                 let res = Res::NonMacroAttr(NonMacroAttrKind::DeriveHelper);
-                let decl = self.arenas.new_pub_def_decl(res, orig_ident_span, expn_id);
+                let decl = self.arenas().new_pub_def_decl(res, orig_ident_span, expn_id);
                 (ident, orig_ident_span, decl)
             })
             .collect();
@@ -882,7 +882,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             Some((impl_def_id, star_span)) => match res {
                 Res::Def(DefKind::Trait, def_id) => {
                     let edition = self.tcx.sess.edition();
-                    Some(self.arenas.alloc_macro(SyntaxExtension::glob_delegation(
+                    Some(self.arenas().alloc_macro(SyntaxExtension::glob_delegation(
                         def_id,
                         impl_def_id,
                         star_span,
@@ -1175,7 +1175,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             // Try to resolve our ident ignoring `macro_rules` scopes.
             // If such resolution is successful and gives the same result
             // (e.g. if the macro is re-imported), then silence the lint.
-            let no_macro_rules = self.arenas.alloc_macro_rules_scope(MacroRulesScope::Empty);
+            let no_macro_rules = self.arenas().alloc_macro_rules_scope(MacroRulesScope::Empty);
             let ident = path.segments[0].ident;
             let fallback_binding = self.reborrow().resolve_ident_in_scope_set(
                 ident,
