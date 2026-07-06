@@ -462,7 +462,9 @@ mod ignore_attribute {}
 /// let name = "rust-lang"; // The `unused_variables` warning is suppressed.
 /// ```
 ///
-/// ```rust,no_run
+/// Here is an example where the `expect`ed lint is not emitted:
+///
+/// ```rust,compile_fail
 /// #[expect(unused_variables)]
 /// let name = "rust-lang";
 /// println!("{name}");
