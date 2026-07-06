@@ -52,7 +52,7 @@ pub(crate) enum PendingDecl<'ra> {
 }
 
 enum ImportResolutionKind<'ra> {
-    // these are the decls the import imports, not the import declrations themselves
+    // these are the decls the import imports, not the import declarations themselves
     Single(PerNS<PendingDecl<'ra>>),
     Glob(Vec<(Decl<'ra>, BindingKey, Span /* orig_ident_span */)>),
 }
@@ -699,7 +699,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             let resolution = &mut *self
                 .resolution_or_default(module.to_module(), key, orig_ident_span)
                 .0
-                .borrow_mut(self);
+                .write(self);
             let old_decl = resolution.determined_decl();
             let old_vis = old_decl.map(|d| d.vis());
 
@@ -714,7 +714,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             }
         };
 
-        let Ok(glob_importers) = module.glob_importers.try_borrow_mut(self) else {
+        let Ok(glob_importers) = module.glob_importers.try_write(self) else {
             return t;
         };
 
@@ -834,7 +834,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 && import.parent_scope.module != *module
                 && module.is_local()
             {
-                module.glob_importers.borrow_mut(self).push(*import);
+                module.glob_importers.write(self).push(*import);
             }
         }
 
@@ -1016,8 +1016,8 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
 
     pub(crate) fn lint_reexports(&mut self, exported_ambiguities: FxHashSet<Decl<'ra>>) {
         for module in &self.local_modules {
-            for (key, resolution) in self.resolutions(module.to_module()).borrow().iter() {
-                let resolution = resolution.borrow();
+            for (key, resolution) in self.resolutions(module.to_module()).read().iter() {
+                let resolution = resolution.read();
                 let Some(binding) = resolution.best_decl() else { continue };
 
                 // Report "cannot reexport" errors for exotic cases involving macros 2.0
@@ -1230,11 +1230,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 // Consistency checks, analogous to `finalize_macro_resolutions`.
                 if let Some(initial_module) = import.imported_module.get() {
                     if module != initial_module && no_ambiguity && !self.issue_145575_hack_applied {
-                        span_bug!(
-                            import.span,
-                            "Got module: `{module:?}` but expected module: {initial_module:?}",
-                        );
-                        // span_bug!(import.span, "inconsistent resolution for an import");
+                        span_bug!(import.span, "inconsistent resolution for an import");
                     }
                 } else if self.privacy_errors.is_empty() {
                     self.dcx()
@@ -1466,17 +1462,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     }
                     if let Some(initial_res) = initial_res {
                         if res != initial_res && !this.issue_145575_hack_applied {
-        eprintln!(
-            "(resolving import for module) finalizing import `{}::{}` in `{}`",
-            Segment::names_to_string(&import.module_path),
-            import_kind_to_string(&import.kind),
-            module_to_string(import.parent_scope.module).unwrap_or_else(|| "???".to_string()),
-        );
-                            span_bug!(
-                                import.span,
-                                "Got resolution: `{res:?}` but expected resolution: {initial_res:?}",
-                            );
-                            // span_bug!(import.span, "inconsistent resolution for an import");
+                            span_bug!(import.span, "inconsistent resolution for an import");
                         }
                     } else if this.privacy_errors.is_empty() {
                         this.dcx()
@@ -1516,7 +1502,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 let names = match module {
                     ModuleOrUniformRoot::Module(module) => {
                         self.resolutions(module)
-                            .borrow()
+                            .read()
                             .iter()
                             .filter_map(|(BindingKey { ident: i, .. }, resolution)| {
                                 if i.name == ident.name {
@@ -1526,7 +1512,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                                     return None;
                                 } // `use _` is never valid
 
-                                let resolution = resolution.borrow();
+                                let resolution = resolution.read();
                                 if let Some(name_binding) = resolution.best_decl() {
                                     match name_binding.kind {
                                         DeclKind::Import { source_decl, .. } => {
@@ -1834,10 +1820,10 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         let import_bindings = match imported_module {
             ModuleOrUniformRoot::Module(module) if module != import.parent_scope.module => self
                 .resolutions(module)
-                .borrow()
+                .read()
                 .iter()
                 .filter_map(|(key, resolution)| {
-                    let res = resolution.borrow();
+                    let res = resolution.read();
                     let decl = res.determined_decl()?;
                     let mut key = *key;
                     let scope = match key.ident.ctxt.update_unchecked(|ctxt| {
@@ -1903,7 +1889,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         ambig_module_children: &mut LocalDefIdMap<Vec<AmbigModChild>>,
     ) {
         // Since import resolution is finished, globs will not define any more names.
-        *module.globs.borrow_mut(self) = Vec::new();
+        *module.globs.write(self) = Vec::new();
 
         let Some(def_id) = module.opt_def_id() else { return };
 

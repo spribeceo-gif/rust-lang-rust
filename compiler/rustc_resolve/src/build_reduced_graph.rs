@@ -122,7 +122,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     return module.map(|m| m.to_module());
                 }
                 // We need the lock on the extern_module_map for the entire duration of this call.
-                // It is otherwise entirely posible 2 different threads will create and allocate
+                // It is otherwise entirely possible 2 different threads will create and allocate
                 // the exact same module... during speculative resolution.
                 // FIXME(parallel_import_resolution): somehow lock on `def_id` as that is the
                 // module we want to be unique?
@@ -428,7 +428,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             if resolutions
                 .entry(key)
                 .or_insert_with(|| self.extern_arenas.lock().alloc_name_resolution(orig_ident_span))
-                .borrow_mut_unchecked() // only 1 thread builds extern tables
+                .write_unchecked() // only 1 thread builds extern tables
                 .non_glob_decl
                 .replace(decl)
                 .is_some()
@@ -587,13 +587,13 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
                     self.r.per_ns(|this, ns| {
                         let key = BindingKey::new(IdentKey::new(target), ns);
                         this.resolution_or_default(current_module.to_module(), key, target.span)
-                            .borrow_mut(this)
+                            .write(this)
                             .single_imports
                             .insert(import);
                     });
                 }
             }
-            ImportKind::Glob { .. } => current_module.globs.borrow_mut(self.r).push(import),
+            ImportKind::Glob { .. } => current_module.globs.write(self.r).push(import),
             _ => unreachable!(),
         }
     }
@@ -763,11 +763,9 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
                     if let PathResult::Module(ModuleOrUniformRoot::Module(module)) = path_res {
                         self.r.prelude = Some(module);
                     } else {
-                        let prefix = Segment::names_to_string(&prefix);
-                        self.r.dcx().span_err(
-                            use_tree.span(),
-                            format!("cannot resolve a prelude import `{prefix}`: {path_res:?}"),
-                        );
+                        self.r
+                            .dcx()
+                            .span_err(use_tree.span(), format!("cannot resolve a prelude import"));
                     }
                 }
             }
@@ -1286,7 +1284,7 @@ impl<'a, 'ra, 'tcx> DefCollector<'a, 'ra, 'tcx> {
     pub(crate) fn visit_invoc_in_module(&mut self, id: NodeId) -> MacroRulesScopeRef<'ra> {
         let invoc_id = self.visit_invoc(id);
         let module = self.parent_scope.module.expect_local();
-        module.unexpanded_invocations.borrow_mut(self.r).insert(invoc_id);
+        module.unexpanded_invocations.write(self.r).insert(invoc_id);
         self.r.arenas().alloc_macro_rules_scope(MacroRulesScope::Invocation(invoc_id))
     }
 

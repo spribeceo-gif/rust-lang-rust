@@ -767,7 +767,7 @@ impl<'ra> ModuleData<'ra> {
     }
 
     fn has_unexpanded_invocations(&self) -> bool {
-        !self.unexpanded_invocations.borrow().is_empty()
+        !self.unexpanded_invocations.read().is_empty()
     }
 
     fn res(&self) -> Option<Res> {
@@ -791,8 +791,8 @@ impl<'ra> Module<'ra> {
         resolver: &R,
         mut f: impl FnMut(&R, IdentKey, Span, Namespace, Decl<'ra>),
     ) {
-        for (key, name_resolution) in resolver.as_ref().resolutions(self).borrow().iter() {
-            let name_resolution = name_resolution.borrow();
+        for (key, name_resolution) in resolver.as_ref().resolutions(self).read().iter() {
+            let name_resolution = name_resolution.read();
             if let Some(decl) = name_resolution.best_decl() {
                 f(resolver, key.ident, name_resolution.orig_ident_span, key.ns, decl);
             }
@@ -804,8 +804,8 @@ impl<'ra> Module<'ra> {
         resolver: &mut R,
         mut f: impl FnMut(&mut R, IdentKey, Span, Namespace, Decl<'ra>),
     ) {
-        for (key, name_resolution) in resolver.as_mut().resolutions(self).borrow().iter() {
-            let name_resolution = name_resolution.borrow();
+        for (key, name_resolution) in resolver.as_mut().resolutions(self).read().iter() {
+            let name_resolution = name_resolution.read();
             if let Some(decl) = name_resolution.best_decl() {
                 f(resolver, key.ident, name_resolution.orig_ident_span, key.ns, decl);
             }
@@ -814,7 +814,7 @@ impl<'ra> Module<'ra> {
 
     /// This modifies `self` in place. The traits will be stored in `self.traits`.
     fn ensure_traits<'tcx>(self, resolver: &Resolver<'ra, 'tcx>) {
-        let mut traits = self.traits.borrow_mut(resolver.as_ref());
+        let mut traits = self.traits.write(resolver.as_ref());
         if traits.is_none() {
             let mut collected_traits = Vec::new();
             self.for_each_child(resolver, |r, ident, _, ns, binding| {
@@ -2134,7 +2134,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         found_traits: &mut Vec<TraitCandidate<'tcx>>,
     ) {
         module.ensure_traits(self);
-        let traits = module.traits.borrow();
+        let traits = module.traits.read();
         for &(trait_name, trait_binding, trait_module, lint_ambiguous) in
             traits.as_ref().unwrap().iter()
         {
@@ -2159,7 +2159,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         match (trait_module, assoc_item) {
             (Some(trait_module), Some((name, ns))) => self
                 .resolutions(trait_module)
-                .borrow()
+                .read()
                 .iter()
                 .any(|(key, _name_resolution)| key.ns == ns && key.ident.name == name),
             _ => true,
@@ -2188,7 +2188,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         if !module.is_local() {
             // as long as 1 thread is building this external table, all other threads will wait
             module.populate_on_access.call_once(|| {
-                *module.lazy_resolutions.borrow_mut_unchecked() =
+                *module.lazy_resolutions.write_unchecked() =
                     self.build_reduced_graph_external(module.expect_extern());
             });
         }
@@ -2200,7 +2200,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         module: Module<'ra>,
         key: BindingKey,
     ) -> Option<ReadGuard<'ra, NameResolution<'ra>>> {
-        self.resolutions(module).borrow().get(&key).map(|resolution| resolution.0.borrow())
+        self.resolutions(module).read().get(&key).map(|resolution| resolution.0.read())
     }
 
     #[track_caller]
@@ -2212,9 +2212,8 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
     ) -> NameResolutionRef<'ra> {
         *self
             .resolutions(module)
-            .borrow_mut(self)
+            .write(self)
             .entry(key)
-            // unchecked allowed because of the borrow_mut above
             .or_insert_with(|| self.arenas().alloc_name_resolution(orig_ident_span))
     }
 
@@ -2947,7 +2946,7 @@ mod ref_mut {
         }
     }
 
-    /// A wrapper around a [`RefCell`] that only allows mutable borrows based on a condition in the resolver.
+    /// A wrapper around a [`RwLock`] that only allows writes (mutable borrows) based on a condition in the resolver.
     #[derive(Default)]
     pub(crate) struct CmRwLock<T>(RwLock<T>);
 
@@ -2962,31 +2961,31 @@ mod ref_mut {
         #[track_caller]
         // FIXME: this should be eliminated in the process of migration
         // to parallel name resolution.
-        pub(crate) fn borrow_mut_unchecked(&self) -> WriteGuard<'_, T> {
+        pub(crate) fn write_unchecked(&self) -> WriteGuard<'_, T> {
             self.0.write()
         }
 
         #[track_caller]
-        pub(crate) fn borrow_mut<'ra, 'tcx>(&self, r: &Resolver<'ra, 'tcx>) -> WriteGuard<'_, T> {
+        pub(crate) fn write<'ra, 'tcx>(&self, r: &Resolver<'ra, 'tcx>) -> WriteGuard<'_, T> {
             if r.assert_speculative {
-                panic!("not allowed to mutably borrow a `CmRefCell` during speculative resolution");
+                panic!("not allowed to mutably borrow a `CmRwLock` during speculative resolution");
             }
             self.0.write()
         }
 
         #[track_caller]
-        pub(crate) fn try_borrow_mut<'ra, 'tcx>(
+        pub(crate) fn try_write<'ra, 'tcx>(
             &self,
             r: &Resolver<'ra, 'tcx>,
         ) -> Result<WriteGuard<'_, T>, ()> {
             if r.assert_speculative {
-                panic!("not allowed to mutably borrow a `CmRefCell` during speculative resolution");
+                panic!("not allowed to mutably borrow a `CmRwLock` during speculative resolution");
             }
             self.0.try_write()
         }
 
         #[track_caller]
-        pub(crate) fn borrow(&self) -> ReadGuard<'_, T> {
+        pub(crate) fn read(&self) -> ReadGuard<'_, T> {
             self.0.read()
         }
     }
@@ -2994,9 +2993,9 @@ mod ref_mut {
     impl<T: Default> CmRwLock<T> {
         pub(crate) fn take<'ra, 'tcx>(&self, r: &Resolver<'ra, 'tcx>) -> T {
             if r.assert_speculative {
-                panic!("not allowed to mutate a CmRefCell during speculative resolution");
+                panic!("not allowed to mutate a CmRwLock during speculative resolution");
             }
-            mem::replace(&mut *self.0.write(), Default::default())
+            mem::take(&mut *self.0.write())
         }
     }
 }
