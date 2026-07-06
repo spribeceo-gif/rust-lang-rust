@@ -2,10 +2,12 @@
 
 use std::cmp::Ordering;
 use std::mem;
+use std::sync::atomic::{self, AtomicUsize};
 
 use rustc_ast::NodeId;
 use rustc_data_structures::fx::{FxHashSet, FxIndexSet};
 use rustc_data_structures::intern::Interned;
+use rustc_data_structures::sync::Lock;
 use rustc_errors::{Applicability, BufferedEarlyLint, Diagnostic};
 use rustc_expand::base::SyntaxExtensionKind;
 use rustc_hir::def::{self, DefKind, PartialRes};
@@ -32,7 +34,7 @@ use crate::diagnostics::{
     ConsiderMarkingAsPubCrate,
 };
 use crate::error_helper::{OnUnknownData, Suggestion};
-use crate::ref_mut::{CmCell, CmRefCell};
+use crate::ref_mut::{CmCell, CmRwLock};
 use crate::{
     AmbiguityError, BindingKey, CmResolver, Decl, DeclData, DeclKind, Determinacy, Finalize,
     IdentKey, ImportSuggestion, ImportSummary, LocalModule, ModuleOrUniformRoot, ParentScope,
@@ -50,6 +52,7 @@ pub(crate) enum PendingDecl<'ra> {
 }
 
 enum ImportResolutionKind<'ra> {
+    // these are the decls the import imports, not the import declrations themselves
     Single(PerNS<PendingDecl<'ra>>),
     Glob(Vec<(Decl<'ra>, BindingKey, Span /* orig_ident_span */)>),
 }
@@ -291,7 +294,7 @@ pub(crate) struct NameResolution<'ra> {
     pub orig_ident_span: Span,
 }
 
-pub(crate) type NameResolutionRef<'ra> = Interned<'ra, CmRefCell<NameResolution<'ra>>>;
+pub(crate) type NameResolutionRef<'ra> = Interned<'ra, CmRwLock<NameResolution<'ra>>>;
 
 impl<'ra> NameResolution<'ra> {
     pub(crate) fn new(orig_ident_span: Span) -> Self {
@@ -323,9 +326,10 @@ impl<'ra> NameResolution<'ra> {
 
 // module to keep the TLS private and only accessible through the function `enter_cycle_detector`.
 pub(crate) mod cycle_detection {
+    use std::cell::RefCell;
     use std::ptr;
 
-    use crate::{BindingKey, CacheRefCell, LocalModule};
+    use crate::{BindingKey, LocalModule};
 
     thread_local!(
         /// During import resolution, recursive imports can form cycles.
@@ -337,7 +341,7 @@ pub(crate) mod cycle_detection {
         /// in the `Resolver Arenas` (lifetime `'ra`), it is thus stable and allows casting
         /// to a `*const ()` for comparison. This is done because we can't use lifetimes
         /// other than `'static` in thread local storage.
-        static ACTIVE_RESOLUTIONS: CacheRefCell<Vec<(*const (), BindingKey)>> = Default::default();
+        static ACTIVE_RESOLUTIONS: RefCell<Vec<(*const (), BindingKey)>> = Default::default();
     );
 
     pub(crate) struct ActiveResolutionGuard {
@@ -786,21 +790,33 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
         let mut indeterminate_count = self.indeterminate_imports.len() * 3;
         while indeterminate_count < prev_indeterminate_count {
             prev_indeterminate_count = indeterminate_count;
-            indeterminate_count = 0;
-            let mut resolutions = Vec::new();
+            let atomic_indeterminate_count = AtomicUsize::new(0);
+
             self.assert_speculative = true;
-            for import in mem::take(&mut self.indeterminate_imports) {
-                let (resolution, import_indeterminate_count) = self.cm().resolve_import(import);
-                indeterminate_count += import_indeterminate_count;
-                match import_indeterminate_count {
-                    0 => self.determined_imports.push(import),
-                    _ => self.indeterminate_imports.push(import),
-                }
-                if let Some(resolution) = resolution {
-                    resolutions.push((import, resolution));
-                }
-            }
+
+            let to_resolve_imports = mem::take(&mut self.indeterminate_imports);
+            let cm_resolver = self.cm();
+
+            let determined_imports = Lock::new(Vec::new());
+            let indeterminate_imports = Lock::new(Vec::new());
+            let resolutions =
+                rustc_data_structures::sync::par_filter_map(to_resolve_imports, |import| {
+                    let (resolution, import_indeterminate_count) =
+                        cm_resolver.reborrow_ref().resolve_import(import);
+                    atomic_indeterminate_count
+                        .fetch_add(import_indeterminate_count, atomic::Ordering::Relaxed);
+                    match import_indeterminate_count {
+                        0 => determined_imports.lock().push(import),
+                        _ => indeterminate_imports.lock().push(import),
+                    }
+                    resolution.map(|r| (import, r))
+                });
+            indeterminate_count = atomic_indeterminate_count.into_inner();
+            self.determined_imports.extend(determined_imports.into_inner());
+            self.indeterminate_imports.extend(indeterminate_imports.into_inner());
+
             self.assert_speculative = false;
+
             self.write_import_resolutions(resolutions);
         }
     }
@@ -1150,7 +1166,7 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
             _ => unreachable!(),
         };
 
-        let mut import_decls = PerNS::default();
+        let mut decls = PerNS::default();
         let mut indeterminate_count = 0;
         self.per_ns_cm(|mut this, ns| {
             if bindings[ns].get() != PendingDecl::Pending {
@@ -1171,12 +1187,10 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     PendingDecl::Pending
                 }
             };
-            import_decls[ns] = pending_decl;
+            decls[ns] = pending_decl;
         });
-        let import_resolution = ImportResolution {
-            imported_module: module,
-            kind: ImportResolutionKind::Single(import_decls),
-        };
+        let import_resolution =
+            ImportResolution { imported_module: module, kind: ImportResolutionKind::Single(decls) };
 
         (Some(import_resolution), indeterminate_count)
     }
@@ -1216,7 +1230,11 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                 // Consistency checks, analogous to `finalize_macro_resolutions`.
                 if let Some(initial_module) = import.imported_module.get() {
                     if module != initial_module && no_ambiguity && !self.issue_145575_hack_applied {
-                        span_bug!(import.span, "inconsistent resolution for an import");
+                        span_bug!(
+                            import.span,
+                            "Got module: `{module:?}` but expected module: {initial_module:?}",
+                        );
+                        // span_bug!(import.span, "inconsistent resolution for an import");
                     }
                 } else if self.privacy_errors.is_empty() {
                     self.dcx()
@@ -1448,7 +1466,17 @@ impl<'ra, 'tcx> Resolver<'ra, 'tcx> {
                     }
                     if let Some(initial_res) = initial_res {
                         if res != initial_res && !this.issue_145575_hack_applied {
-                            span_bug!(import.span, "inconsistent resolution for an import");
+        eprintln!(
+            "(resolving import for module) finalizing import `{}::{}` in `{}`",
+            Segment::names_to_string(&import.module_path),
+            import_kind_to_string(&import.kind),
+            module_to_string(import.parent_scope.module).unwrap_or_else(|| "???".to_string()),
+        );
+                            span_bug!(
+                                import.span,
+                                "Got resolution: `{res:?}` but expected resolution: {initial_res:?}",
+                            );
+                            // span_bug!(import.span, "inconsistent resolution for an import");
                         }
                     } else if this.privacy_errors.is_empty() {
                         this.dcx()
