@@ -516,7 +516,7 @@ fn index_ast<'tcx>(
                 // Lacking a better choice, we replace the contents with a macro call.
                 // Unexpanded macros should never reach lowering, so this is not confusing.
                 kind: dummy(Box::new(MacCall {
-                    path: Path { span, segments: thin_vec![], tokens: None },
+                    path: Box::new(Path { span, segments: thin_vec![], tokens: None }),
                     args: Box::new(DelimArgs {
                         dspan: DelimSpan::from_single(span),
                         delim: Delimiter::Parenthesis,
@@ -1462,7 +1462,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
         &mut self,
         t: &Ty,
         qself: &Option<Box<QSelf>>,
-        path: &Path,
+        path: &Box<Path>,
         param_mode: ParamMode,
         itctx: ImplTraitContext,
     ) -> hir::Ty<'hir> {
@@ -2541,7 +2541,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
     #[instrument(level = "debug", skip(self))]
     fn lower_const_path_to_const_arg(
         &mut self,
-        path: &Path,
+        path: &Box<Path>,
         res: Res<NodeId>,
         ty_id: NodeId,
         span: Span,

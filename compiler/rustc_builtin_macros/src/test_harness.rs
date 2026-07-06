@@ -38,7 +38,7 @@ struct TestCtxt<'a> {
     def_site: Span,
     test_cases: Vec<Test>,
     reexport_test_harness_main: Option<Symbol>,
-    test_runner: Option<ast::Path>,
+    test_runner: Option<Box<ast::Path>>,
 }
 
 /// Traverse the crate, collecting all the test functions, eliding any
@@ -229,7 +229,7 @@ fn generate_test_harness(
     krate: &mut ast::Crate,
     features: &Features,
     panic_strategy: PanicStrategy,
-    test_runner: Option<ast::Path>,
+    test_runner: Option<Box<ast::Path>>,
 ) {
     let econfig = ExpansionConfig::default(sym::test, features);
     let ext_cx = ExtCtxt::new(sess, econfig, resolver, None);
@@ -391,7 +391,7 @@ fn get_test_name(i: &ast::Item) -> Option<Symbol> {
     attr::first_attr_value_str_by_name(&i.attrs, sym::rustc_test_marker)
 }
 
-fn get_test_runner(sess: &Session, krate: &ast::Crate) -> Option<ast::Path> {
+fn get_test_runner(sess: &Session, krate: &ast::Crate) -> Option<Box<ast::Path>> {
     match AttributeParser::parse_limited(sess, &krate.attrs, &[sym::test_runner]) {
         Some(rustc_hir::Attribute::Parsed(AttributeKind::TestRunner(path))) => Some(path),
         _ => None,

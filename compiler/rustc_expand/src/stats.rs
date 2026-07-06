@@ -104,7 +104,7 @@ pub(crate) fn update_attr_macro_stats(
     ecx: &mut ExtCtxt<'_>,
     fragment_kind: AstFragmentKind,
     span: Span,
-    path: &ast::Path,
+    path: &Box<ast::Path>,
     attr: &ast::Attribute,
     item: Annotatable,
     fragment: &AstFragment,

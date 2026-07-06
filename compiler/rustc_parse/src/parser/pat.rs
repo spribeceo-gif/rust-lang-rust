@@ -1156,7 +1156,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse macro invocation
-    fn parse_pat_mac_invoc(&mut self, path: Path) -> PResult<'a, PatKind> {
+    fn parse_pat_mac_invoc(&mut self, path: Box<Path>) -> PResult<'a, PatKind> {
         self.bump();
         let args = self.parse_delim_args()?;
         let mac = Box::new(MacCall { path, args });
@@ -1396,7 +1396,11 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse a struct ("record") pattern (e.g. `Foo { ... }` or `Foo::Bar { ... }`).
-    fn parse_pat_struct(&mut self, qself: Option<Box<QSelf>>, path: Path) -> PResult<'a, PatKind> {
+    fn parse_pat_struct(
+        &mut self,
+        qself: Option<Box<QSelf>>,
+        path: Box<Path>,
+    ) -> PResult<'a, PatKind> {
         if qself.is_some() {
             // Feature gate the use of qualified paths in patterns
             self.psess.gated_spans.gate(sym::more_qualified_paths, path.span);
@@ -1417,7 +1421,7 @@ impl<'a> Parser<'a> {
     fn parse_pat_tuple_struct(
         &mut self,
         qself: Option<Box<QSelf>>,
-        path: Path,
+        path: Box<Path>,
     ) -> PResult<'a, PatKind> {
         let (fields, _) = self.parse_paren_comma_seq(|p| {
             p.parse_pat_allow_top_guard(

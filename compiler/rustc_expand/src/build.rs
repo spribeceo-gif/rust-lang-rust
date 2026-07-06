@@ -11,13 +11,13 @@ use thin_vec::{ThinVec, thin_vec};
 use crate::base::ExtCtxt;
 
 impl<'a> ExtCtxt<'a> {
-    pub fn path(&self, span: Span, strs: Vec<Ident>) -> ast::Path {
+    pub fn path(&self, span: Span, strs: Vec<Ident>) -> Box<ast::Path> {
         self.path_all(span, false, strs, vec![])
     }
-    pub fn path_ident(&self, span: Span, id: Ident) -> ast::Path {
+    pub fn path_ident(&self, span: Span, id: Ident) -> Box<ast::Path> {
         self.path(span, vec![id])
     }
-    pub fn path_global(&self, span: Span, strs: Vec<Ident>) -> ast::Path {
+    pub fn path_global(&self, span: Span, strs: Vec<Ident>) -> Box<ast::Path> {
         self.path_all(span, true, strs, vec![])
     }
     pub fn path_all(
@@ -26,7 +26,7 @@ impl<'a> ExtCtxt<'a> {
         global: bool,
         mut idents: Vec<Ident>,
         args: Vec<ast::GenericArg>,
-    ) -> ast::Path {
+    ) -> Box<ast::Path> {
         assert!(!idents.is_empty());
         let add_root = global && !idents[0].is_path_segment_keyword();
         let mut segments = ThinVec::with_capacity(idents.len() + add_root as usize);
@@ -48,13 +48,13 @@ impl<'a> ExtCtxt<'a> {
             id: ast::DUMMY_NODE_ID,
             args,
         });
-        ast::Path { span, segments, tokens: None }
+        Box::new(ast::Path { span, segments, tokens: None })
     }
 
     pub fn macro_call(
         &self,
         span: Span,
-        path: ast::Path,
+        path: Box<ast::Path>,
         delim: Delimiter,
         tokens: TokenStream,
     ) -> Box<ast::MacCall> {
@@ -80,7 +80,7 @@ impl<'a> ExtCtxt<'a> {
         self.ty(span, ast::TyKind::Infer)
     }
 
-    pub fn ty_path(&self, path: ast::Path) -> Box<ast::Ty> {
+    pub fn ty_path(&self, path: Box<ast::Path>) -> Box<ast::Ty> {
         self.ty(path.span, ast::TyKind::Path(None, path))
     }
 
@@ -180,11 +180,16 @@ impl<'a> ExtCtxt<'a> {
         }
     }
 
-    pub fn trait_ref(&self, path: ast::Path) -> ast::TraitRef {
+    pub fn trait_ref(&self, path: Box<ast::Path>) -> ast::TraitRef {
         ast::TraitRef { path, ref_id: ast::DUMMY_NODE_ID }
     }
 
-    pub fn poly_trait_ref(&self, span: Span, path: ast::Path, is_const: bool) -> ast::PolyTraitRef {
+    pub fn poly_trait_ref(
+        &self,
+        span: Span,
+        path: Box<ast::Path>,
+        is_const: bool,
+    ) -> ast::PolyTraitRef {
         ast::PolyTraitRef {
             bound_generic_params: ThinVec::new(),
             modifiers: ast::TraitBoundModifiers {
@@ -202,7 +207,7 @@ impl<'a> ExtCtxt<'a> {
         }
     }
 
-    pub fn trait_bound(&self, path: ast::Path, is_const: bool) -> ast::GenericBound {
+    pub fn trait_bound(&self, path: Box<ast::Path>, is_const: bool) -> ast::GenericBound {
         ast::GenericBound::Trait(self.poly_trait_ref(path.span, path, is_const))
     }
 
@@ -307,7 +312,7 @@ impl<'a> ExtCtxt<'a> {
         })
     }
 
-    pub fn expr_path(&self, path: ast::Path) -> Box<ast::Expr> {
+    pub fn expr_path(&self, path: Box<ast::Path>) -> Box<ast::Expr> {
         self.expr(path.span, ast::ExprKind::Path(None, path))
     }
 
@@ -411,7 +416,7 @@ impl<'a> ExtCtxt<'a> {
     pub fn expr_struct(
         &self,
         span: Span,
-        path: ast::Path,
+        path: Box<ast::Path>,
         fields: ThinVec<ast::ExprField>,
     ) -> Box<ast::Expr> {
         self.expr(
@@ -554,13 +559,13 @@ impl<'a> ExtCtxt<'a> {
         let pat = PatKind::Ident(ann, ident.with_span_pos(span), None);
         self.pat(span, pat)
     }
-    pub fn pat_path(&self, span: Span, path: ast::Path) -> ast::Pat {
+    pub fn pat_path(&self, span: Span, path: Box<ast::Path>) -> ast::Pat {
         self.pat(span, PatKind::Path(None, path))
     }
     pub fn pat_tuple_struct(
         &self,
         span: Span,
-        path: ast::Path,
+        path: Box<ast::Path>,
         subpats: ThinVec<ast::Pat>,
     ) -> ast::Pat {
         self.pat(span, PatKind::TupleStruct(None, path, subpats))
@@ -568,7 +573,7 @@ impl<'a> ExtCtxt<'a> {
     pub fn pat_struct(
         &self,
         span: Span,
-        path: ast::Path,
+        path: Box<ast::Path>,
         field_pats: ThinVec<ast::PatField>,
     ) -> ast::Pat {
         self.pat(span, PatKind::Struct(None, path, field_pats, ast::PatFieldsRest::None))

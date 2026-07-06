@@ -94,7 +94,7 @@ impl<'a> State<'a> {
         vis: &ast::Visibility,
         safety: ast::Safety,
         defaultness: ast::Defaultness,
-        define_opaque: Option<&[(ast::NodeId, ast::Path)]>,
+        define_opaque: Option<&[(ast::NodeId, Box<ast::Path>)]>,
         eii_impls: &[EiiImpl],
     ) {
         self.print_define_opaques(define_opaque);
@@ -777,7 +777,7 @@ impl<'a> State<'a> {
         self.hardbreak();
     }
 
-    fn print_define_opaques(&mut self, define_opaque: Option<&[(ast::NodeId, ast::Path)]>) {
+    fn print_define_opaques(&mut self, define_opaque: Option<&[(ast::NodeId, Box<ast::Path>)]>) {
         if let Some(define_opaque) = define_opaque {
             self.word("#[define_opaque(");
             for (i, (_, path)) in define_opaque.iter().enumerate() {

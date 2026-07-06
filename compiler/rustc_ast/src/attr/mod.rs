@@ -515,7 +515,7 @@ impl MetaItem {
                     iter.next();
                 }
                 let span = span.with_hi(segments.last().unwrap().ident.span.hi());
-                Path { span, segments, tokens: None }
+                Box::new(Path { span, segments, tokens: None })
             }
             Some(TokenTree::Delimited(
                 _span,
@@ -741,7 +741,7 @@ fn mk_attr(
     g: &AttrIdGenerator,
     style: AttrStyle,
     unsafety: Safety,
-    path: Path,
+    path: Box<Path>,
     args: AttrArgs,
     span: Span,
 ) -> Attribute {

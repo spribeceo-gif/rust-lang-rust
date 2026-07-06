@@ -356,7 +356,7 @@ fn contains_maybe_sized_bound(bounds: &[GenericBound]) -> bool {
     bounds.iter().any(is_maybe_sized_bound)
 }
 
-fn is_sized_marker(path: &ast::Path) -> bool {
+fn is_sized_marker(path: &Box<ast::Path>) -> bool {
     const CORE_UNSIZE: [Symbol; 3] = [sym::core, sym::marker, sym::Sized];
     const STD_UNSIZE: [Symbol; 3] = [sym::std, sym::marker, sym::Sized];
     let segments = || path.segments.iter().map(|segment| segment.ident.name);

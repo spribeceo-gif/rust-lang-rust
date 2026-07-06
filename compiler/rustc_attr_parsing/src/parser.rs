@@ -37,7 +37,7 @@ use crate::session_diagnostics::{
 #[derive(Clone, Debug)]
 pub struct PathParser<P: Borrow<Path>>(pub P);
 
-pub type OwnedPathParser = PathParser<Path>;
+pub type OwnedPathParser = PathParser<Box<Path>>;
 pub type RefPathParser<'p> = PathParser<&'p Path>;
 
 impl<P: Borrow<Path>> PathParser<P> {
@@ -678,7 +678,8 @@ impl<'a, 'sess> MetaItemListParserContext<'a, 'sess> {
                         negative_sign: expr.span.until(val.span),
                     });
                 } else if let StmtKind::Expr(expr) = &stmt.kind
-                    && let ExprKind::Path(None, Path { segments, .. }) = &expr.kind
+                    && let ExprKind::Path(None, path) = &expr.kind
+                    && let Path { segments, .. } = &**path
                     && segments.len() == 1
                 {
                     while let token::Ident(..) | token::Literal(_) | token::Dot =
