@@ -1,0 +1,17 @@
+//@ check-fail
+
+//! Regression test for `#[splat] self` in a rust-call method not ICEing in WF
+//! checking.
+
+#![feature(splat)]
+#![feature(unboxed_closures)]
+#![allow(incomplete_features)]
+
+impl<T> dyn FnOnce(T) -> () {
+    //~^ ERROR cannot define inherent `impl` for a type outside of the crate
+    extern "rust-call" fn call_once(#[splat] self) {}
+    //~^ ERROR functions with the "rust-call" ABI must take a single non-self tuple argument
+    //~| ERROR the size for values of type `(dyn FnOnce(T) + 'static)` cannot be known
+}
+
+fn main() {}
