@@ -2588,7 +2588,6 @@ mod while_keyword {}
 ///
 /// For example, the following Rust function will return `5`, causing `x` to take the [`!` type][never type]:
 /// ```rust
-/// #[expect(unused_variables)]
 /// fn example() -> i32 {
 ///     let x = {
 ///         return 5;
