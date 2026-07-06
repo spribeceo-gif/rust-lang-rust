@@ -1090,6 +1090,7 @@ impl<'a> Linker for MsvcLinker<'a> {
         // This will cause the Microsoft linker to generate a PDB file
         // from the CodeView line tables in the object files.
         self.link_arg("/DEBUG");
+        self.link_arg("/Brepro");
 
         // Default to emitting only the file name of the PDB file into
         // the binary instead of the full path. Emitting the full path
