@@ -107,6 +107,10 @@ fn main() {
     //~^ WARN attribute cannot be used on macro calls
     //~| WARN previously accepted
     unreachable!();
+    #[repr(complex)]
+    //~^ ERROR attribute cannot be used on macro calls
+    //~| ERROR `repr(complex)` is experimental
+    unreachable!();
     #[register_tool(xyz)]
     //~^ ERROR crate-level attribute should be an inner attribute
     unreachable!();
