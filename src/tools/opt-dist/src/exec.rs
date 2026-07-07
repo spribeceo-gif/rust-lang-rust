@@ -111,6 +111,7 @@ impl Bootstrap {
             "--stage",
             "2",
             "library/std",
+            "rustdoc",
         ])
         .env("RUST_BACKTRACE", "full");
         let cmd = add_shared_x_flags(env, cmd);
