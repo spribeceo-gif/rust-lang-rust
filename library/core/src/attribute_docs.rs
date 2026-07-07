@@ -216,8 +216,7 @@ mod cfg_attribute {}
 /// }
 /// ```
 ///
-/// The predicate uses the same syntax as [`cfg`]. For complex conditions, you can combine
-/// `all(...)`, `any(...)`, and, `not(...)` just like with [`cfg`].
+/// For complex conditions, you can combine `all(...)`, `any(...)`, and, `not(...)`.
 ///
 /// * `all`: True if all given predicates are true.
 /// * `any`: True if at least one of the given predicates is true.
