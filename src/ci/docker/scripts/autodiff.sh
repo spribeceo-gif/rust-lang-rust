@@ -2,9 +2,9 @@
 
 set -ex
 
-../x.py build --stage 1 library
+../x.py build --stage 2 library
 
-../x.py test --stage 1 --no-fail-fast \
+../x.py test --stage 2 --no-fail-fast \
     tests/codegen-llvm/autodiff \
     tests/pretty/autodiff \
     tests/ui/autodiff \
