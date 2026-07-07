@@ -2,7 +2,7 @@
 //@ revisions: current next
 //@ ignore-compare-mode-next-solver (explicit revisions)
 //@[next] compile-flags: -Znext-solver
-
+//@forbid-output: DoNotMentionThis
 extern crate foreign_blanket_impl;
 use foreign_blanket_impl::{DoNotMentionThis, ForeignType};
 
