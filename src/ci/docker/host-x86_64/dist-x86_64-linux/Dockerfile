@@ -88,6 +88,7 @@ ENV RUST_CONFIGURE_ARGS="--enable-full-tools \
       --set target.x86_64-unknown-linux-gnu.ar=/rustroot/bin/llvm-ar \
       --set target.x86_64-unknown-linux-gnu.ranlib=/rustroot/bin/llvm-ranlib \
       --set llvm.thin-lto=true \
+      --set llvm.link-shared=false \
       --set llvm.ninja=false \
       --set llvm.libzstd=true \
       --set rust.jemalloc \
