@@ -404,7 +404,5 @@ mod warn_attribute {}
 /// [`alloc`]: ../alloc/index.html
 /// [`Option`]: option::Option
 /// [`Result`]: result::Result
-/// [`Vec`]: ../std/vec/struct.Vec.html
-/// [`String`]: ../std/string/struct.String.html
 /// [the `no_std` attribute]: ../reference/names/preludes.html#the-no_std-attribute
 mod no_std_attribute {}
