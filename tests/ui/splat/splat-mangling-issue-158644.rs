@@ -6,6 +6,9 @@
 //@ run-fail
 //@ incremental
 
+// FIXME(splat): remove this once splat demangling has been added to rustc
+//@ exec-env: RUST_BACKTRACE=0
+
 #![allow(incomplete_features)]
 #![feature(splat)]
 
