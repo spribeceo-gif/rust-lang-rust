@@ -1,3 +1,5 @@
+#![allow(unused)]
+
 use anyhow::Context;
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::Parser;

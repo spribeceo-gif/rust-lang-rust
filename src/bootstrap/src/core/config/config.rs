@@ -1424,7 +1424,7 @@ NOTE: Please add `--stage 2` to your command line, or if you're sure you want to
             // the link step) with each stage.
             llvm_link_shared: Cell::new(
                 llvm_link_shared
-                    .or((!llvm_from_ci && llvm_thin_lto.unwrap_or(false)).then_some(true)),
+                    // .or((!llvm_from_ci && llvm_thin_lto.unwrap_or(false)).then_some(true)),
             ),
             llvm_offload: llvm_offload.unwrap_or(false),
             llvm_optimize: llvm_optimize.unwrap_or(true),
