@@ -797,11 +797,22 @@ impl<'tcx> TypeRelation<TyCtxt<'tcx>> for Generalizer<'_, 'tcx> {
             // We only need to be careful with potentially normalizeable
             // aliases here. See `generalize_alias_term` for more information.
             ty::ConstKind::Alias(ty::IsRigid::No, alias_const) => {
+                // a normalizable const in coherence mode misses overlaps; see #157937.
+                // expand anon consts with `expand_abstract_consts`.
+                let defer_in_coherence = self.infcx.typing_mode_raw().is_coherence()
+                    && matches!(
+                        tcx.expand_abstract_consts(c).kind(),
+                        ty::ConstKind::Alias(_, e)
+                            if !matches!(e.kind, ty::AliasConstKind::Anon { .. })
+                    );
+
                 match self.structurally_relate_aliases {
                     // Hack: Fall back to old behavior if GCE is enabled (it used to just be the Yes
                     // path), as doing this new No path breaks some GCE things. I expect GCE to be
                     // ripped out soon so this shouldn't matter soon.
-                    StructurallyRelateAliases::No if !tcx.features().generic_const_exprs() => {
+                    StructurallyRelateAliases::No
+                        if !tcx.features().generic_const_exprs() || defer_in_coherence =>
+                    {
                         self.generalize_alias_term(alias_const.into()).map(|v| v.expect_const())
                     }
                     _ => {
