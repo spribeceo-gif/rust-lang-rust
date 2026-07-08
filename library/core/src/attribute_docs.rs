@@ -354,9 +354,8 @@ mod warn_attribute {}
 //
 /// Prevents automatically linking the standard library.
 ///
-/// Written as an inner attribute at the top of the crate root, The `no_std` attribute stops
-/// the compiler from linking [`std`] into the crate, and links [`core`] instead. Only items
-/// provided by [`core`] are available unless something else is linked in explicitly.
+/// Written as an inner attribute at the top of the crate root, the `no_std` attribute stops
+/// the compiler from linking [`std`] into the crate, and only links [`core`].
 ///
 /// The attribute also swaps which prelude gets inserted, with the [`core`] prelude replacing
 /// the [`std`] prelude. Items like [`Option`], [`Result`], and the primitive types remain
@@ -370,8 +369,8 @@ mod warn_attribute {}
 /// }
 /// ```
 ///
-/// Anything that requires heap allocation is not part of [`core`]. Linking the [`alloc`]
-/// crate separately can be used to include these types:
+/// Anything that requires heap memory allocations is not part of [`core`]. Linking the [`alloc`]
+/// crate explicitly can be used to include these types:
 ///
 /// ```rust,ignore (no_std + needs a global allocator to link)
 /// #![no_std]
