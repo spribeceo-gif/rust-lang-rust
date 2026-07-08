@@ -9,7 +9,7 @@
 // This means we can't use `type_of` to recurse into free alias types, we do have to use
 // `expand_free_alias_tys`.
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 // the (unused) type parameter is necessary to actually trigger variance computation for `First`.
 struct First<T>(Second);

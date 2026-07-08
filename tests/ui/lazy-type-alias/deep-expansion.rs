@@ -4,7 +4,7 @@
 //
 // issue: <https://github.com/rust-lang/rust/issues/142419>
 //@ check-pass
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![expect(incomplete_features)]
 
 type T0 = (T1, T1, T1, T1);

@@ -2,7 +2,7 @@
 //@ ignore-compare-mode-next-solver (explicit revisions)
 //@[next] compile-flags: -Znext-solver
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![allow(incomplete_features)]
 
 type Loop = Loop;

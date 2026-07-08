@@ -1,6 +1,6 @@
 // regression test for #127351
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 type ExplicitTypeOutlives<T> = T;
 

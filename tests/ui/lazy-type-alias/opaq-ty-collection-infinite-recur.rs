@@ -10,7 +10,7 @@
 // meaning we get there before we wfcheck `Recur`.
 //
 // issue: <https://github.com/rust-lang/rust/issues/131994>
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 #![expect(incomplete_features)]
 
 struct Hold([(); { type Recur = Recur; 0 }]); //~ ERROR overflow normalizing the type alias `Recur`

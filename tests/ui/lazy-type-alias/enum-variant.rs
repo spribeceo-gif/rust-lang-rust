@@ -1,7 +1,7 @@
 // Regression test for issue #113736.
 //@ check-pass
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 enum Enum {
     Unit,

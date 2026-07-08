@@ -3,11 +3,11 @@
 //@ edition: 2021
 
 // Test that we treat lazy type aliases from external crates as lazy independently of whether the
-// local crate enables `lazy_type_alias` or not.
+// local crate enables `checked_free_type_aliases` or not.
 
 #![cfg_attr(
     locally_lazy,
-    feature(lazy_type_alias),
+    feature(checked_free_type_aliases),
     allow(incomplete_features)
 )]
 

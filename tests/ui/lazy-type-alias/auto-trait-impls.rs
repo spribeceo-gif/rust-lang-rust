@@ -5,7 +5,7 @@
 //!
 //! Regression test for <https://github.com/rust-lang/rust/issues/157756>.
 
-#![feature(lazy_type_alias, auto_traits, negative_impls)]
+#![feature(checked_free_type_aliases, auto_traits, negative_impls)]
 #![allow(incomplete_features)]
 
 struct Local;

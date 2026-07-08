@@ -1,7 +1,7 @@
 // Test that we check usage sites of lazy type aliases, aka free alias types, for well-formedness.
 // We check trailing where-clauses separately in `trailing-where-clause.rs`.
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 type B<T: Copy> = T;
 

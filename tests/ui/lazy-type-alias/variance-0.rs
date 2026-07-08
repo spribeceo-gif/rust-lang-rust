@@ -13,11 +13,11 @@
 //
 //@ check-pass
 
-// FIXME(lazy_type_alias): Revisit this before stabilization (it's not blocking tho):
+// FIXME(checked_free_type_aliases): Revisit this before stabilization (it's not blocking tho):
 //                         We might want to compute variances for free alias types again
 //                         with a special rule. See `variance-1.rs` for details.
 
-#![feature(lazy_type_alias)]
+#![feature(checked_free_type_aliases)]
 
 // `Co` is covariant over `'a` since we expand `A` to `&'a ()`.
 struct Co<'a>(A<'a>);
