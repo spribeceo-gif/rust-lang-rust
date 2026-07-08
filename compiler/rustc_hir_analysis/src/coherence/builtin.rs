@@ -1073,7 +1073,7 @@ fn validate_coerce_shared_fields<'tcx>(
         )?;
     }
 
-    // FIXME(Reborrow): remove this temporary WF-side memcpy-ability guard once
+    // FIXME(reborrow): remove this temporary WF-side memcpy-ability guard once
     // the downstream CoerceShared implementation can correctly handle source and
     // target types that are not trivially memcpy-able. Refer to #157489
     validate_coerce_shared_fields_are_memcpy_compatible(
@@ -1314,11 +1314,9 @@ fn field_tys_satisfy_relation_after_normalization_and_resolution<'tcx>(
     let cause = traits::ObligationCause::misc(span, impl_did);
     let ocx = ObligationCtxt::new(&infcx);
 
-    let Ok((source_ty, target_ty)) = ocx.deeply_normalize(
-        &cause,
-        param_env,
-        Unnormalized::new_wip((source_ty, target_ty)),
-    ) else {
+    let Ok((source_ty, target_ty)) =
+        ocx.deeply_normalize(&cause, param_env, Unnormalized::new_wip((source_ty, target_ty)))
+    else {
         return false;
     };
 
@@ -1328,9 +1326,7 @@ fn field_tys_satisfy_relation_after_normalization_and_resolution<'tcx>(
 
     match relation {
         FieldRelation::Equal => {
-            if infcx
-                .relate(param_env, source_ty, ty::Variance::Invariant, target_ty, span)
-                .is_err()
+            if infcx.relate(param_env, source_ty, ty::Variance::Invariant, target_ty, span).is_err()
             {
                 return false;
             }
