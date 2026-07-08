@@ -9,8 +9,6 @@ use std::mem::size_of;
 
 union AsBytes<T> {
     as_bytes: [u8; const { size_of::<T>() }],
-    //~^ ERROR type mismatch resolving
-    //~| ERROR the type `[u8; const { size_of::<T>() }]` is not well-formed
 }
 
 fn main() {}
