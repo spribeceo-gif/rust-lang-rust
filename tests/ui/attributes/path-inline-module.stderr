@@ -1,0 +1,27 @@
+warning: unused attribute
+  --> $DIR/path-inline-module.rs:5:1
+   |
+LL | #[path = "foo.rs"]
+   | ^^^^^^^^^^^^^^^^^^ help: remove this attribute
+   |
+   = note: `#[path]` is unused on this inline module
+   = note: requested on the command line with `-W unused-attributes`
+
+warning: unused attribute
+  --> $DIR/path-inline-module.rs:21:5
+   |
+LL |     #[path = "foo.rs"]
+   |     ^^^^^^^^^^^^^^^^^^ help: remove this attribute
+   |
+   = note: `#[path]` is unused on this inline module
+
+warning: unused attribute
+  --> $DIR/path-inline-module.rs:33:5
+   |
+LL |     #[path = "foo.rs"]
+   |     ^^^^^^^^^^^^^^^^^^ help: remove this attribute
+   |
+   = note: `#[path]` is unused on this inline module
+
+warning: 3 warnings emitted
+
