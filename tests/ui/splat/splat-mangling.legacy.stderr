@@ -1,0 +1,146 @@
+error: symbol-name(_ZN14splat_mangling4main66Type$LT$fn$LP$$C$$u20$$u23$$u5b$splat$u5d$$LP$u8$C$u32$RP$$RP$$GT$17h93f6dbbe338eec6fE)
+  --> $DIR/splat-mangling.rs:18:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<fn(, #[splat](u8,u32))>::h93f6dbbe338eec6f)
+  --> $DIR/splat-mangling.rs:18:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<fn(, #[splat](u8,u32))>)
+  --> $DIR/splat-mangling.rs:18:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main38Type$LT$fn$LP$$LP$u8$C$u32$RP$$RP$$GT$17ha2c596798d59acdeE)
+  --> $DIR/splat-mangling.rs:26:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<fn((u8,u32))>::ha2c596798d59acde)
+  --> $DIR/splat-mangling.rs:26:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<fn((u8,u32))>)
+  --> $DIR/splat-mangling.rs:26:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main77Type$LT$fn$LP$$C$$u20$$u23$$u5b$splat$u5d$$LP$$LP$u8$C$u32$RP$$C$$RP$$RP$$GT$17he8c608ea6efa1a13E)
+  --> $DIR/splat-mangling.rs:36:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<fn(, #[splat]((u8,u32),))>::he8c608ea6efa1a13)
+  --> $DIR/splat-mangling.rs:36:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<fn(, #[splat]((u8,u32),))>)
+  --> $DIR/splat-mangling.rs:36:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main49Type$LT$fn$LP$$LP$$LP$u8$C$u32$RP$$C$$RP$$RP$$GT$17he41206651b3617c9E)
+  --> $DIR/splat-mangling.rs:44:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<fn(((u8,u32),))>::he41206651b3617c9)
+  --> $DIR/splat-mangling.rs:44:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<fn(((u8,u32),))>)
+  --> $DIR/splat-mangling.rs:44:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main80Type$LT$$BP$const$u20$fn$LP$$C$$u20$$u23$$u5b$splat$u5d$$LP$u32$C$i8$RP$$RP$$GT$17h04161255b6641afcE)
+  --> $DIR/splat-mangling.rs:54:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<*const fn(, #[splat](u32,i8))>::h04161255b6641afc)
+  --> $DIR/splat-mangling.rs:54:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<*const fn(, #[splat](u32,i8))>)
+  --> $DIR/splat-mangling.rs:54:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main52Type$LT$$BP$const$u20$fn$LP$$LP$u32$C$i8$RP$$RP$$GT$17h9aa9630071987a94E)
+  --> $DIR/splat-mangling.rs:62:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<*const fn((u32,i8))>::h9aa9630071987a94)
+  --> $DIR/splat-mangling.rs:62:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<*const fn((u32,i8))>)
+  --> $DIR/splat-mangling.rs:62:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main72Type$LT$fn$LP$$C$$u20$$u23$$u5b$splat$u5d$$LP$u32$C$i8$RP$$C$f64$RP$$GT$17h7e5650a828712c29E)
+  --> $DIR/splat-mangling.rs:72:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<fn(, #[splat](u32,i8),f64)>::h7e5650a828712c29)
+  --> $DIR/splat-mangling.rs:72:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<fn(, #[splat](u32,i8),f64)>)
+  --> $DIR/splat-mangling.rs:72:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: symbol-name(_ZN14splat_mangling4main44Type$LT$fn$LP$$LP$u32$C$i8$RP$$C$f64$RP$$GT$17h034fbf075fa6993eE)
+  --> $DIR/splat-mangling.rs:80:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling(splat_mangling::main::Type<fn((u32,i8),f64)>::h034fbf075fa6993e)
+  --> $DIR/splat-mangling.rs:80:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: demangling-alt(splat_mangling::main::Type<fn((u32,i8),f64)>)
+  --> $DIR/splat-mangling.rs:80:5
+   |
+LL |     #[rustc_dump_symbol_name]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 24 previous errors
+
