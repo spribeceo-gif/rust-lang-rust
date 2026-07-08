@@ -379,8 +379,8 @@ mod warn_attribute {}
 /// ```
 ///
 /// For more information, see the Reference on [function-like procedural macros] and the [`proc_macro`] crate documentation.
-/// [`TokenStream`]: ../proc_macro/struct.TokenStream.html
-/// [function-like procedural macro]: ../reference/procedural-macros.html#function-like-procedural-macros
-/// [`proc_macro`]: ../proc_macro/index.html
 ///
+/// [`TokenStream`]: ../proc_macro/struct.TokenStream.html
+/// [function-like procedural macros]: ../reference/procedural-macros.html#function-like-procedural-macros
+/// [`proc_macro`]: ../proc_macro/index.html
 mod proc_macro_attribute {}
