@@ -258,7 +258,7 @@ fn configure_and_expand(
         rustc_ast_passes::ast_validation::check_crate(
             sess,
             features,
-            &krate,
+            &mut krate,
             tcx.is_sdylib_interface_build(),
             resolver.lint_buffer(),
         )

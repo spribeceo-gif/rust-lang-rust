@@ -21,7 +21,8 @@ use std::str::FromStr;
 
 use itertools::{Either, Itertools};
 use rustc_abi::{CVariadicStatus, CanonAbi, ExternAbi, InterruptKind};
-use rustc_ast::visit::{AssocCtxt, BoundKind, FnCtxt, FnKind, Visitor, walk_list};
+use rustc_ast::mut_visit::{FnKind, MutVisitor};
+use rustc_ast::visit::{AssocCtxt, BoundKind, FnCtxt, walk_list};
 use rustc_ast::*;
 use rustc_ast_pretty::pprust::{self, State};
 use rustc_attr_parsing::validate_attr;
@@ -206,11 +207,9 @@ impl<'a> AstValidator<'a> {
     }
 
     // Mirrors `visit::walk_ty`, but tracks relevant state.
-    fn walk_ty(&mut self, t: &Ty) {
-        match &t.kind {
+    fn walk_ty(&mut self, t: &mut Ty) {
+        match &mut t.kind {
             TyKind::ImplTrait(_, bounds) => {
-                self.with_impl_trait(Some(t.span), |this| visit::walk_ty(this, t));
-
                 // FIXME(precise_capturing): If we were to allow `use` in other positions
                 // (e.g. GATs), then we must validate those as well. However, we don't have
                 // a good way of doing this with the current `Visitor` structure.
@@ -226,12 +225,13 @@ impl<'a> AstValidator<'a> {
                 {
                     self.dcx().emit_err(diagnostics::DuplicatePreciseCapturing { bound1, bound2 });
                 }
+                self.with_impl_trait(Some(t.span), |this| mut_visit::walk_ty(this, t));
             }
             TyKind::TraitObject(..) => self
                 .with_tilde_const(Some(TildeConstReason::TraitObject), |this| {
-                    visit::walk_ty(this, t)
+                    mut_visit::walk_ty(this, t)
                 }),
-            _ => visit::walk_ty(self, t),
+            _ => mut_visit::walk_ty(self, t),
         }
     }
 
@@ -795,10 +795,10 @@ impl<'a> AstValidator<'a> {
     /// C-variadics must be:
     /// - Non-const
     /// - Either foreign, or free and `unsafe extern "C"` semantically
-    fn check_c_variadic_type(&self, fk: FnKind<'_>, attrs: &AttrVec) {
+    fn check_c_variadic_type(&self, fk: &mut FnKind<'_>, attrs: &AttrVec) {
         // `...` is already rejected when it is not the final parameter.
         let variadic_param = match fk.decl().inputs.last() {
-            Some(param) if matches!(param.ty.kind, TyKind::CVarArgs) => param,
+            Some(param) if matches!(param.ty.kind, TyKind::CVarArgs) => param.span,
             _ => return,
         };
 
@@ -816,10 +816,10 @@ impl<'a> AstValidator<'a> {
 
         if let Some(coroutine_kind) = sig.header.coroutine_kind {
             self.dcx().emit_err(diagnostics::CoroutineAndCVariadic {
-                spans: vec![coroutine_kind.span(), variadic_param.span],
+                spans: vec![coroutine_kind.span(), variadic_param],
                 coroutine_kind: coroutine_kind.as_str(),
                 coroutine_span: coroutine_kind.span(),
-                variadic_span: variadic_param.span,
+                variadic_span: variadic_param,
             });
         }
 
@@ -829,7 +829,7 @@ impl<'a> AstValidator<'a> {
                 match self.sess.target.supports_c_variadic_definitions() {
                     CVariadicStatus::NotSupported => {
                         self.dcx().emit_err(diagnostics::CVariadicNotSupported {
-                            variadic_span: variadic_param.span,
+                            variadic_span: variadic_param,
                             target: &*self.sess.target.llvm_target,
                         });
                         return;
@@ -837,7 +837,7 @@ impl<'a> AstValidator<'a> {
                     CVariadicStatus::Unstable { feature } if !self.features.enabled(feature) => {
                         let msg =
                             format!("C-variadic function definitions on this target are unstable");
-                        feature_err(&self.sess, feature, variadic_param.span, msg).emit();
+                        feature_err(&self.sess, feature, variadic_param, msg).emit();
                         return;
                     }
                     CVariadicStatus::Unstable { .. } | CVariadicStatus::Stable => {
@@ -849,7 +849,7 @@ impl<'a> AstValidator<'a> {
                     Extern::Implicit(_) => {
                         if !matches!(sig.header.safety, Safety::Unsafe(_)) {
                             self.dcx().emit_err(diagnostics::CVariadicMustBeUnsafe {
-                                span: variadic_param.span,
+                                span: variadic_param,
                                 unsafe_span: sig.safety_span(),
                             });
                         }
@@ -860,17 +860,17 @@ impl<'a> AstValidator<'a> {
                             return;
                         };
 
-                        self.check_c_variadic_abi(abi, attrs, variadic_param.span, sig);
+                        self.check_c_variadic_abi(abi, attrs, variadic_param, sig);
 
                         if !matches!(sig.header.safety, Safety::Unsafe(_)) {
                             self.dcx().emit_err(diagnostics::CVariadicMustBeUnsafe {
-                                span: variadic_param.span,
+                                span: variadic_param,
                                 unsafe_span: sig.safety_span(),
                             });
                         }
                     }
                     Extern::None => {
-                        let err = diagnostics::CVariadicNoExtern { span: variadic_param.span };
+                        let err = diagnostics::CVariadicNoExtern { span: variadic_param };
                         self.dcx().emit_err(err);
                     }
                 }
@@ -1115,13 +1115,18 @@ impl<'a> AstValidator<'a> {
     }
 
     // Used within `visit_item` for item kinds where we don't call `visit::walk_item`.
-    fn visit_attrs_vis(&mut self, attrs: &AttrVec, vis: &Visibility) {
+    fn visit_attrs_vis(&mut self, attrs: &mut AttrVec, vis: &mut Visibility) {
         walk_list!(self, visit_attribute, attrs);
         self.visit_vis(vis);
     }
 
     // Used within `visit_item` for item kinds where we don't call `visit::walk_item`.
-    fn visit_attrs_vis_ident(&mut self, attrs: &AttrVec, vis: &Visibility, ident: &Ident) {
+    fn visit_attrs_vis_ident(
+        &mut self,
+        attrs: &mut AttrVec,
+        vis: &mut Visibility,
+        ident: &mut Ident,
+    ) {
         walk_list!(self, visit_attribute, attrs);
         self.visit_vis(vis);
         self.visit_ident(ident);
@@ -1201,17 +1206,17 @@ fn validate_generic_param_order(dcx: DiagCtxtHandle<'_>, generics: &[GenericPara
     }
 }
 
-impl Visitor<'_> for AstValidator<'_> {
-    fn visit_attribute(&mut self, attr: &Attribute) {
+impl MutVisitor for AstValidator<'_> {
+    fn visit_attribute(&mut self, attr: &mut Attribute) {
         validate_attr::check_attr(&self.sess.psess, attr);
     }
 
-    fn visit_ty(&mut self, ty: &Ty) {
+    fn visit_ty(&mut self, ty: &mut Ty) {
         self.visit_ty_common(ty);
         self.walk_ty(ty)
     }
 
-    fn visit_item(&mut self, item: &Item) {
+    fn visit_item(&mut self, item: &mut Item) {
         if item.attrs.iter().any(|attr| attr.is_proc_macro_attr()) {
             self.has_proc_macro_decls = true;
         }
@@ -1224,7 +1229,7 @@ impl Visitor<'_> for AstValidator<'_> {
             self.check_nomangle_item_asciionly(ident, item.span);
         }
 
-        match &item.kind {
+        match &mut item.kind {
             ItemKind::Impl(Impl {
                 generics,
                 constness,
@@ -1232,7 +1237,7 @@ impl Visitor<'_> for AstValidator<'_> {
                 self_ty,
                 items,
             }) => {
-                self.visit_attrs_vis(&item.attrs, &item.vis);
+                self.visit_attrs_vis(&mut item.attrs, &mut item.vis);
                 self.visibility_not_permitted(
                     &item.vis,
                     diagnostics::VisibilityNotPermittedNote::TraitImpl,
@@ -1242,7 +1247,7 @@ impl Visitor<'_> for AstValidator<'_> {
                     // which isn't allowed. Not a problem for this obscure, obsolete syntax.
                     self.dcx().emit_fatal(diagnostics::ObsoleteAuto { span: item.span });
                 }
-                if let (&Safety::Unsafe(span), &ImplPolarity::Negative(sp)) = (safety, polarity) {
+                if let (Safety::Unsafe(span), ImplPolarity::Negative(sp)) = (*safety, *polarity) {
                     self.dcx().emit_err(diagnostics::UnsafeNegativeImpl {
                         span: sp.to(t.path.span),
                         negative: sp,
@@ -1273,7 +1278,7 @@ impl Visitor<'_> for AstValidator<'_> {
                 );
             }
             ItemKind::Impl(Impl { generics, of_trait: None, self_ty, items, constness }) => {
-                self.visit_attrs_vis(&item.attrs, &item.vis);
+                self.visit_attrs_vis(&mut item.attrs, &mut item.vis);
                 self.visibility_not_permitted(
                     &item.vis,
                     diagnostics::VisibilityNotPermittedNote::IndividualImplItems,
@@ -1297,8 +1302,8 @@ impl Visitor<'_> for AstValidator<'_> {
                     },
                 );
             }
-            ItemKind::Fn(
-                func @ Fn {
+            ItemKind::Fn(func) => {
+                let Fn {
                     defaultness,
                     ident,
                     generics: _,
@@ -1307,9 +1312,8 @@ impl Visitor<'_> for AstValidator<'_> {
                     body,
                     define_opaque: _,
                     eii_impls,
-                },
-            ) => {
-                self.visit_attrs_vis_ident(&item.attrs, &item.vis, ident);
+                } = &mut **func;
+                self.visit_attrs_vis_ident(&mut item.attrs, &mut item.vis, ident);
                 self.check_defaultness(item.span, *defaultness, AllowDefault::No, AllowFinal::No);
 
                 for EiiImpl { eii_macro_path, .. } in eii_impls {
@@ -1340,7 +1344,7 @@ impl Visitor<'_> for AstValidator<'_> {
                     });
                 }
 
-                let kind = FnKind::Fn(FnCtxt::Free, &item.vis, &*func);
+                let kind = FnKind::Fn(FnCtxt::Free, &mut item.vis, &mut *func);
                 self.visit_fn(kind, &item.attrs, item.span, item.id);
             }
             ItemKind::ForeignMod(ForeignMod { extern_span, abi, safety, .. }) => {
@@ -1371,7 +1375,7 @@ impl Visitor<'_> for AstValidator<'_> {
 
                 let extern_abi = abi.and_then(|abi| ExternAbi::from_str(abi.symbol.as_str()).ok());
                 self.with_in_extern_mod(*safety, extern_abi, |this| {
-                    visit::walk_item(this, item);
+                    mut_visit::walk_item(this, item);
                 });
                 self.extern_mod_span = old_item;
             }
@@ -1389,13 +1393,13 @@ impl Visitor<'_> for AstValidator<'_> {
                     }
                 }
                 self.with_tilde_const(Some(TildeConstReason::Enum { span: item.span }), |this| {
-                    visit::walk_item(this, item)
+                    mut_visit::walk_item(this, item)
                 });
             }
             ItemKind::Trait(Trait {
                 constness, is_auto, generics, ident, bounds, items, ..
             }) => {
-                self.visit_attrs_vis_ident(&item.attrs, &item.vis, ident);
+                self.visit_attrs_vis_ident(&mut item.attrs, &mut item.vis, ident);
                 if *is_auto == IsAuto::Yes {
                     // For why we reject `const auto trait`, see rust-lang/rust#149285.
                     self.deny_const_auto_traits(*constness);
@@ -1427,7 +1431,7 @@ impl Visitor<'_> for AstValidator<'_> {
                 });
             }
             ItemKind::Mod(safety, ident, mod_kind) => {
-                if let &Safety::Unsafe(span) = safety {
+                if let &mut Safety::Unsafe(span) = safety {
                     self.dcx().emit_err(diagnostics::UnsafeItem { span, kind: "module" });
                 }
                 // Ensure that `path` attributes on modules are recorded as used (cf. issue #35584).
@@ -1436,50 +1440,34 @@ impl Visitor<'_> for AstValidator<'_> {
                 {
                     self.check_mod_file_item_asciionly(*ident);
                 }
-                visit::walk_item(self, item)
+                mut_visit::walk_item(self, item)
             }
-            ItemKind::Struct(ident, generics, vdata) => {
+            ItemKind::Struct(.., vdata) => {
+                // Scalable vectors can only be tuple structs
+                let scalable_vector_attr =
+                    item.attrs.iter().find(|attr| attr.has_name(sym::rustc_scalable_vector));
+                if let Some(attr) = scalable_vector_attr {
+                    if !matches!(vdata, VariantData::Tuple(..)) {
+                        self.dcx().emit_err(diagnostics::ScalableVectorNotTupleStruct {
+                            span: item.span,
+                        });
+                    }
+                    if !self.sess.target.arch.supports_scalable_vectors()
+                        && !self.sess.opts.actually_rustdoc
+                    {
+                        self.dcx().emit_err(diagnostics::ScalableVectorBadArch { span: attr.span });
+                    }
+                }
                 self.with_tilde_const(Some(TildeConstReason::Struct { span: item.span }), |this| {
-                    // Scalable vectors can only be tuple structs
-                    let scalable_vector_attr =
-                        item.attrs.iter().find(|attr| attr.has_name(sym::rustc_scalable_vector));
-                    if let Some(attr) = scalable_vector_attr {
-                        if !matches!(vdata, VariantData::Tuple(..)) {
-                            this.dcx().emit_err(diagnostics::ScalableVectorNotTupleStruct {
-                                span: item.span,
-                            });
-                        }
-                        if !self.sess.target.arch.supports_scalable_vectors()
-                            && !self.sess.opts.actually_rustdoc
-                        {
-                            this.dcx()
-                                .emit_err(diagnostics::ScalableVectorBadArch { span: attr.span });
-                        }
-                    }
-
-                    match vdata {
-                        VariantData::Struct { fields, .. } => {
-                            this.visit_attrs_vis_ident(&item.attrs, &item.vis, ident);
-                            this.visit_generics(generics);
-                            walk_list!(this, visit_field_def, fields);
-                        }
-                        _ => visit::walk_item(this, item),
-                    }
+                    mut_visit::walk_item(this, item)
                 })
             }
-            ItemKind::Union(ident, generics, vdata) => {
+            ItemKind::Union(.., vdata) => {
                 if vdata.fields().is_empty() {
                     self.dcx().emit_err(diagnostics::FieldlessUnion { span: item.span });
                 }
                 self.with_tilde_const(Some(TildeConstReason::Union { span: item.span }), |this| {
-                    match vdata {
-                        VariantData::Struct { fields, .. } => {
-                            this.visit_attrs_vis_ident(&item.attrs, &item.vis, ident);
-                            this.visit_generics(generics);
-                            walk_list!(this, visit_field_def, fields);
-                        }
-                        _ => visit::walk_item(this, item),
-                    }
+                    mut_visit::walk_item(this, item)
                 });
             }
             ItemKind::Const(ConstItem { defaultness, ident, rhs_kind, .. }) => {
@@ -1502,7 +1490,7 @@ impl Visitor<'_> for AstValidator<'_> {
                     )
                 }
 
-                visit::walk_item(self, item);
+                mut_visit::walk_item(self, item);
             }
             ItemKind::Static(StaticItem { expr, safety, .. }) => {
                 self.check_item_safety(item.span, *safety);
@@ -1516,11 +1504,10 @@ impl Visitor<'_> for AstValidator<'_> {
                         replace_span: self.ending_semi_or_hi(item.span),
                     });
                 }
-                visit::walk_item(self, item);
+                mut_visit::walk_item(self, item);
             }
-            ItemKind::TyAlias(
-                ty_alias @ TyAlias { defaultness, bounds, after_where_clause, ty, .. },
-            ) => {
+            ItemKind::TyAlias(ty_alias) => {
+                let TyAlias { defaultness, bounds, after_where_clause, ty, .. } = &mut **ty_alias;
                 self.check_defaultness(item.span, *defaultness, AllowDefault::No, AllowFinal::No);
                 if ty.is_none() {
                     self.dcx().emit_err(diagnostics::TyAliasWithoutBody {
@@ -1540,15 +1527,15 @@ impl Visitor<'_> for AstValidator<'_> {
                         help: self.sess.is_nightly_build(),
                     });
                 }
-                visit::walk_item(self, item);
+                mut_visit::walk_item(self, item);
             }
-            _ => visit::walk_item(self, item),
+            _ => mut_visit::walk_item(self, item),
         }
 
         self.lint_node_id = previous_lint_node_id;
     }
 
-    fn visit_foreign_item(&mut self, fi: &ForeignItem) {
+    fn visit_foreign_item(&mut self, fi: &mut ForeignItem) {
         match &fi.kind {
             ForeignItemKind::Fn(Fn { defaultness, ident, sig, body, .. }) => {
                 self.check_defaultness(fi.span, *defaultness, AllowDefault::No, AllowFinal::No);
@@ -1594,16 +1581,16 @@ impl Visitor<'_> for AstValidator<'_> {
             ForeignItemKind::MacCall(..) => {}
         }
 
-        visit::walk_item(self, fi)
+        mut_visit::walk_item(self, fi)
     }
 
     // Mirrors `visit::walk_generic_args`, but tracks relevant state.
-    fn visit_generic_args(&mut self, generic_args: &GenericArgs) {
+    fn visit_generic_args(&mut self, generic_args: &mut GenericArgs) {
         match generic_args {
             GenericArgs::AngleBracketed(data) => {
                 self.check_generic_args_before_constraints(data);
 
-                for arg in &data.args {
+                for arg in &mut data.args {
                     match arg {
                         AngleBracketedArg::Arg(arg) => self.visit_generic_arg(arg),
                         // Associated type bindings such as `Item = impl Debug` in
@@ -1617,8 +1604,8 @@ impl Visitor<'_> for AstValidator<'_> {
                 }
             }
             GenericArgs::Parenthesized(data) => {
-                walk_list!(self, visit_ty, &data.inputs);
-                if let FnRetTy::Ty(ty) = &data.output {
+                walk_list!(self, visit_ty, &mut data.inputs);
+                if let FnRetTy::Ty(ty) = &mut data.output {
                     // `-> Foo` syntax is essentially an associated type binding,
                     // so it is also allowed to contain nested `impl Trait`.
                     self.with_impl_trait(None, |this| this.visit_ty(ty));
@@ -1628,7 +1615,7 @@ impl Visitor<'_> for AstValidator<'_> {
         }
     }
 
-    fn visit_generics(&mut self, generics: &Generics) {
+    fn visit_generics(&mut self, generics: &mut Generics) {
         let mut prev_param_default = None;
         for param in &generics.params {
             match param.kind {
@@ -1647,9 +1634,9 @@ impl Visitor<'_> for AstValidator<'_> {
         }
 
         validate_generic_param_order(self.dcx(), &generics.params, generics.span);
-        walk_list!(self, visit_generic_param, &generics.params);
+        walk_list!(self, visit_generic_param, &mut generics.params);
 
-        for predicate in &generics.where_clause.predicates {
+        for predicate in &mut generics.where_clause.predicates {
             match &predicate.kind {
                 WherePredicateKind::BoundPredicate(bound_pred) => {
                     // This is slightly complicated. Our representation for poly-trait-refs contains a single
@@ -1679,7 +1666,7 @@ impl Visitor<'_> for AstValidator<'_> {
         }
     }
 
-    fn visit_param_bound(&mut self, bound: &GenericBound, ctxt: BoundKind) {
+    fn visit_param_bound(&mut self, bound: &mut GenericBound, ctxt: BoundKind) {
         match bound {
             GenericBound::Trait(trait_ref) => {
                 match (ctxt, trait_ref.modifiers.constness, trait_ref.modifiers.polarity) {
@@ -1737,10 +1724,10 @@ impl Visitor<'_> for AstValidator<'_> {
             },
         }
 
-        visit::walk_param_bound(self, bound)
+        mut_visit::walk_param_bound(self, bound)
     }
 
-    fn visit_fn(&mut self, fk: FnKind<'_>, attrs: &AttrVec, span: Span, id: NodeId) {
+    fn visit_fn(&mut self, mut fk: FnKind<'_>, attrs: &AttrVec, span: Span, id: NodeId) {
         // Only associated `fn`s can have `self` parameters.
         let self_semantic = match fk.ctxt() {
             Some(FnCtxt::Assoc(_)) => SelfSemantic::Yes,
@@ -1748,11 +1735,11 @@ impl Visitor<'_> for AstValidator<'_> {
         };
         self.check_fn_decl(fk.decl(), self_semantic);
 
-        if let Some(&FnHeader { safety, .. }) = fk.header() {
+        if let Some(&mut FnHeader { safety, .. }) = fk.header() {
             self.check_item_safety(span, safety);
         }
 
-        if let FnKind::Fn(ctxt, _, fun) = fk {
+        if let FnKind::Fn(ctxt, _, fun) = &mut fk {
             let ext = match fun.sig.header.ext {
                 Extern::None => None,
                 Extern::Implicit(span) => Some((ExternAbi::FALLBACK, span)),
@@ -1763,7 +1750,7 @@ impl Visitor<'_> for AstValidator<'_> {
 
             if let Some((extern_abi, extern_abi_span)) = ext {
                 // Some ABIs impose special restrictions on the signature.
-                self.check_extern_fn_signature(extern_abi, ctxt, &fun.ident, &fun.sig);
+                self.check_extern_fn_signature(extern_abi, *ctxt, &fun.ident, &fun.sig);
 
                 // #[track_caller] can only be used with the rust ABI.
                 if let Some(attr) = attr::find_by_name(attrs, sym::track_caller)
@@ -1777,10 +1764,10 @@ impl Visitor<'_> for AstValidator<'_> {
             }
         }
 
-        self.check_c_variadic_type(fk, attrs);
+        self.check_c_variadic_type(&mut fk, attrs);
 
         // Functions cannot both be `const async` or `const gen`
-        if let Some(&FnHeader {
+        if let Some(&mut FnHeader {
             constness: Const::Yes(const_span),
             coroutine_kind: Some(coroutine_kind),
             ..
@@ -1802,13 +1789,13 @@ impl Visitor<'_> for AstValidator<'_> {
                 sig: FnSig { header: FnHeader { ext: Extern::Implicit(extern_span), .. }, .. },
                 ..
             },
-        ) = fk
+        ) = &mut fk
         {
             self.handle_missing_abi(*extern_span, id);
         }
 
         // Functions without bodies cannot have patterns.
-        if let FnKind::Fn(ctxt, _, Fn { body: None, sig, .. }) = fk {
+        if let FnKind::Fn(ctxt, _, Fn { body: None, sig, .. }) = &mut fk {
             Self::check_decl_no_pat(&sig.decl, |span, ident, mut_ident| {
                 if mut_ident && matches!(ctxt, FnCtxt::Assoc(_)) {
                     if let Some(ident) = ident {
@@ -1841,21 +1828,21 @@ impl Visitor<'_> for AstValidator<'_> {
 
         let tilde_const_allowed =
             matches!(fk.header(), Some(FnHeader { constness: ast::Const::Yes(_), .. }))
-                || matches!(fk.ctxt(), Some(FnCtxt::Assoc(_)))
+                || matches!((&mut fk).ctxt(), Some(FnCtxt::Assoc(_)))
                     && self
                         .outer_trait_or_trait_impl
                         .as_ref()
                         .and_then(TraitOrImpl::constness)
                         .is_some();
 
-        let disallowed = (!tilde_const_allowed).then(|| match fk {
+        let disallowed = (!tilde_const_allowed).then(|| match &mut fk {
             FnKind::Fn(_, _, f) => TildeConstReason::Function { ident: f.ident.span },
             FnKind::Closure(..) => TildeConstReason::Closure,
         });
-        self.with_tilde_const(disallowed, |this| visit::walk_fn(this, fk));
+        self.with_tilde_const(disallowed, |this| mut_visit::walk_fn(this, fk));
     }
 
-    fn visit_assoc_item(&mut self, item: &AssocItem, ctxt: AssocCtxt) {
+    fn visit_assoc_item(&mut self, item: &mut AssocItem, ctxt: AssocCtxt) {
         if let Some(ident) = item.kind.ident()
             && attr::contains_name(&item.attrs, sym::no_mangle)
         {
@@ -1970,14 +1957,14 @@ impl Visitor<'_> for AstValidator<'_> {
         let parent_is_const =
             self.outer_trait_or_trait_impl.as_ref().and_then(TraitOrImpl::constness).is_some();
 
-        match &item.kind {
+        match &mut item.kind {
             AssocItemKind::Fn(func)
                 if parent_is_const
                     || ctxt == AssocCtxt::Trait
                     || matches!(func.sig.header.constness, Const::Yes(_)) =>
             {
-                self.visit_attrs_vis_ident(&item.attrs, &item.vis, &func.ident);
-                let kind = FnKind::Fn(FnCtxt::Assoc(ctxt), &item.vis, &*func);
+                self.visit_attrs_vis_ident(&mut item.attrs, &mut item.vis, &mut func.ident);
+                let kind = FnKind::Fn(FnCtxt::Assoc(ctxt), &mut item.vis, &mut *func);
                 self.visit_fn(kind, &item.attrs, item.span, item.id);
             }
             AssocItemKind::Type(_) => {
@@ -1994,18 +1981,19 @@ impl Visitor<'_> for AstValidator<'_> {
                 });
                 self.with_tilde_const(disallowed, |this| {
                     this.with_in_trait_or_impl(None, |this| {
-                        visit::walk_assoc_item(this, item, ctxt)
+                        mut_visit::walk_assoc_item(this, item, ctxt)
                     })
                 })
             }
-            _ => self.with_in_trait_or_impl(None, |this| visit::walk_assoc_item(this, item, ctxt)),
+            _ => self
+                .with_in_trait_or_impl(None, |this| mut_visit::walk_assoc_item(this, item, ctxt)),
         }
     }
 
-    fn visit_anon_const(&mut self, anon_const: &AnonConst) {
+    fn visit_anon_const(&mut self, anon_const: &mut AnonConst) {
         self.with_tilde_const(
             Some(TildeConstReason::AnonConst { span: anon_const.value.span }),
-            |this| visit::walk_anon_const(this, anon_const),
+            |this| mut_visit::walk_anon_const(this, anon_const),
         )
     }
 }
@@ -2013,7 +2001,7 @@ impl Visitor<'_> for AstValidator<'_> {
 pub fn check_crate(
     sess: &Session,
     features: &Features,
-    krate: &Crate,
+    krate: &mut Crate,
     is_sdylib_interface: bool,
     lints: &mut LintBuffer,
 ) -> bool {
@@ -2031,7 +2019,7 @@ pub fn check_crate(
         is_sdylib_interface,
         lint_buffer: lints,
     };
-    visit::walk_crate(&mut validator, krate);
+    mut_visit::walk_crate(&mut validator, krate);
 
     validator.has_proc_macro_decls
 }
