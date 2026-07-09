@@ -21,7 +21,8 @@ LL | #[derive(Debug)]
    |          ----- in this derive macro expansion
 LL | struct S<T>(T);
    |        ^ - type parameter would need to implement `Debug`
-   = help: consider manually implementing `Debug` to avoid undesired bounds
+   = help: consider manually implementing `Debug` to avoid undesired bounds caused by "imperfect derives", or using a crate like `derive-where`, `derivative` or `perfect_derive`
+   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925> and <https://smallcultfollowing.com/babysteps//blog/2022/04/12/implied-bounds-and-perfect-derive/>
 help: consider annotating `X` with `#[derive(Debug)]`
    |
 LL + #[derive(Debug)]
