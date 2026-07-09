@@ -1,0 +1,26 @@
+error[E0283]: type annotations needed
+  --> $DIR/multiple-impl-apply-2.rs:34:9
+   |
+LL |     let y = x.into();
+   |         ^     ---- type must be known at this point
+   |
+note: multiple `impl`s satisfying `Baz: Into<_>` found
+  --> $DIR/multiple-impl-apply-2.rs:14:1
+   |
+LL | impl Into<Bar> for Baz {
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = note: and another `impl` found in the `core` crate:
+           - impl<T, U> Into<U> for T
+             where U: From<T>;
+help: consider giving `y` an explicit type
+   |
+LL |     let y: Foo = x.into();
+   |          +++++
+help: consider giving `y` an explicit type
+   |
+LL |     let y: Bar = x.into();
+   |          +++++
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0283`.
