@@ -1,4 +1,5 @@
 //@ compile-flags: -Znext-solver=globally
+//@ normalize-stderr: "(--> ).*/tests/ui/const-generics/generic_const_exprs" -> "$1$$DIR"
 
 #![feature(min_generic_const_args)]
 #![feature(generic_const_args)]
