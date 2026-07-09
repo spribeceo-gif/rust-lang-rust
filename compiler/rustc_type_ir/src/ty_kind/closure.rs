@@ -9,7 +9,7 @@ use crate::data_structures::DelayedMap;
 use crate::fold::{TypeFoldable, TypeFolder, TypeSuperFoldable, shift_region};
 use crate::inherent::*;
 use crate::visit::{TypeSuperVisitable, TypeVisitable, TypeVisitableExt, TypeVisitor};
-use crate::{self as ty, FnSigKind, Interner};
+use crate::{self as ty, FnSigKind, Interner, Unnormalized};
 
 /// A closure can be modeled as a struct that looks like:
 /// ```ignore (illustrative)
@@ -200,8 +200,13 @@ impl<I: Interner> ClosureArgs<I> {
 
     /// Extracts the signature from the closure.
     pub fn sig(self) -> ty::Binder<I, ty::FnSig<I>> {
+        self.unnormalized_sig().skip_normalization()
+    }
+
+    /// Extracts the signature from the closure without assuming it has been normalized.
+    pub fn unnormalized_sig(self) -> Unnormalized<I, ty::Binder<I, ty::FnSig<I>>> {
         match self.sig_as_fn_ptr_ty().kind() {
-            ty::FnPtr(sig_tys, hdr) => sig_tys.with(hdr),
+            ty::FnPtr(sig_tys, hdr) => Unnormalized::new(sig_tys.with(hdr)),
             ty => panic!("closure_sig_as_fn_ptr_ty is not a fn-ptr: {ty:?}"),
         }
     }
@@ -294,8 +299,14 @@ impl<I: Interner> CoroutineClosureArgs<I> {
     }
 
     pub fn coroutine_closure_sig(self) -> ty::Binder<I, CoroutineClosureSignature<I>> {
+        self.unnormalized_coroutine_closure_sig().skip_normalization()
+    }
+
+    pub fn unnormalized_coroutine_closure_sig(
+        self,
+    ) -> Unnormalized<I, ty::Binder<I, CoroutineClosureSignature<I>>> {
         let ty::FnPtr(sig_tys, hdr) = self.signature_parts_ty().kind() else { panic!() };
-        sig_tys.map_bound(|sig_tys| {
+        Unnormalized::new(sig_tys.map_bound(|sig_tys| {
             let [resume_ty, tupled_inputs_ty] = *sig_tys.inputs().as_slice() else {
                 panic!();
             };
@@ -309,7 +320,7 @@ impl<I: Interner> CoroutineClosureArgs<I> {
                 return_ty,
                 fn_sig_kind: hdr.fn_sig_kind,
             }
-        })
+        }))
     }
 
     pub fn coroutine_captures_by_ref_ty(self) -> I::Ty {
@@ -661,7 +672,16 @@ impl<I: Interner> CoroutineArgs<I> {
     /// Returns the "coroutine signature", which consists of its resume, yield
     /// and return types.
     pub fn sig(self) -> GenSig<I> {
+        self.unnormalized_sig().skip_normalization()
+    }
+
+    /// Returns the "coroutine signature" without assuming it has been normalized.
+    pub fn unnormalized_sig(self) -> Unnormalized<I, GenSig<I>> {
         let parts = self.split();
-        GenSig { resume_ty: parts.resume_ty, yield_ty: parts.yield_ty, return_ty: parts.return_ty }
+        Unnormalized::new(GenSig {
+            resume_ty: parts.resume_ty,
+            yield_ty: parts.yield_ty,
+            return_ty: parts.return_ty,
+        })
     }
 }
