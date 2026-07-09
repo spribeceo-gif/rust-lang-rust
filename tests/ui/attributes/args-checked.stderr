@@ -30,9 +30,9 @@ error[E0539]: malformed `inline` attribute input
   --> $DIR/args-checked.rs:12:1
    |
 LL | #[inline(always = 5)]
-   | ^^^^^^^^^----------^^
-   |          |
-   |          valid arguments are `always` or `never`
+   | ^^^^^^^^^^^^^^^^---^^
+   |                 |
+   |                 valid arguments are `always` or `never`
    |
    = note: for more information, visit <https://doc.rust-lang.org/reference/attributes/codegen.html#the-inline-attribute>
 help: try changing it to one of the following valid forms of the attribute
@@ -51,9 +51,9 @@ error[E0539]: malformed `inline` attribute input
   --> $DIR/args-checked.rs:14:1
    |
 LL | #[inline(always(x, y, z))]
-   | ^^^^^^^^^---------------^^
-   |          |
-   |          valid arguments are `always` or `never`
+   | ^^^^^^^^^^^^^^^---------^^
+   |                |
+   |                valid arguments are `always` or `never`
    |
    = note: for more information, visit <https://doc.rust-lang.org/reference/attributes/codegen.html#the-inline-attribute>
 help: try changing it to one of the following valid forms of the attribute
