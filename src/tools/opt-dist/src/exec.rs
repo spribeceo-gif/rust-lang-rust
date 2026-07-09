@@ -111,6 +111,7 @@ impl Bootstrap {
             "--stage",
             "2",
             "library/std",
+            "rustdoc",
         ])
         .env("RUST_BACKTRACE", "full");
         let cmd = add_shared_x_flags(env, cmd);
@@ -134,20 +135,29 @@ impl Bootstrap {
     pub fn llvm_pgo_instrument(mut self, profile_dir: &Utf8Path) -> Self {
         self.cmd = self
             .cmd
-            .arg("--llvm-profile-generate")
-            .env("LLVM_PROFILE_DIR", profile_dir.join("prof-%p").as_str());
+            .arg("--set")
+            .arg(format!(r#"pgo.llvm.generate="{}""#, profile_dir.join("prof-%p").as_str()));
         self
     }
 
     pub fn llvm_pgo_optimize(mut self, profile: Option<&LlvmPGOProfile>) -> Self {
         if let Some(prof) = profile {
-            self.cmd = self.cmd.arg("--llvm-profile-use").arg(prof.0.as_str());
+            self.cmd = self.cmd.arg("--set").arg(format!(r#"pgo.llvm.use="{}""#, prof.0.as_str()));
         }
         self
     }
 
     pub fn rustc_pgo_instrument(mut self, profile_dir: &Utf8Path) -> Self {
-        self.cmd = self.cmd.arg("--rust-profile-generate").arg(profile_dir.as_str());
+        self.cmd =
+            self.cmd.arg("--set").arg(format!(r#"pgo.rustc.generate="{}""#, profile_dir.as_str()));
+        self
+    }
+
+    pub fn rustdoc_pgo_instrument(mut self, profile_dir: &Utf8Path) -> Self {
+        self.cmd = self
+            .cmd
+            .arg("--set")
+            .arg(format!(r#"pgo.rustdoc.generate="{}""#, profile_dir.as_str()));
         self
     }
 
@@ -162,7 +172,13 @@ impl Bootstrap {
     }
 
     pub fn rustc_pgo_optimize(mut self, profile: &RustcPGOProfile) -> Self {
-        self.cmd = self.cmd.arg("--rust-profile-use").arg(profile.0.as_str());
+        self.cmd = self.cmd.arg("--set").arg(format!(r#"pgo.rustc.use="{}""#, profile.0.as_str()));
+        self
+    }
+
+    pub fn rustdoc_pgo_optimize(mut self, profile: &RustcPGOProfile) -> Self {
+        self.cmd =
+            self.cmd.arg("--set").arg(format!(r#"pgo.rustdoc.use="{}""#, profile.0.as_str()));
         self
     }
 
