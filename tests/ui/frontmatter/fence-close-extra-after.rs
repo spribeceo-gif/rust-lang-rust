@@ -5,3 +5,5 @@
 #![feature(frontmatter)]
 
 fn main() {}
+
+//@ run-rustfix
