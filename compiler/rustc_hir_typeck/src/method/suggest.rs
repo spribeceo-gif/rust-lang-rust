@@ -1277,6 +1277,33 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
             "associated function or constant"
         };
 
+        // Do not display `#[diagnostic::do_not_recommend]` impls
+        for (predicate, parent_pred, cause) in &mut no_match_data.unsatisfied_predicates {
+            if let Some(base_cause) = cause {
+                let mut code = base_cause.code().clone();
+                loop {
+                    if let ObligationCauseCode::ImplDerived(c) = &code {
+                        if self.tcx.do_not_recommend_impl(c.impl_or_alias_def_id) {
+                            if let Some(parent) = parent_pred.take() {
+                                *predicate = parent;
+                                if let Some(parent_code) = code.parent() {
+                                    base_cause.map_code(|_| parent_code.clone())
+                                } else {
+                                    *cause = None;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                    if let Some(parent_code) = code.parent() {
+                        code = parent_code.clone();
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+
         if let Err(guar) = self.report_failed_method_call_on_numerical_infer_var(
             tcx,
             rcvr_ty,
