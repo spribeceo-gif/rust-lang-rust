@@ -36,6 +36,7 @@ use super::{
     AttrWrapper, BlockMode, ClosureSpans, ExpTokenPair, ForceCollect, Parser, PathStyle,
     Restrictions, SemiColonMode, SeqSep, TokenType, Trailing, UsePreAttrPos,
 };
+use crate::errors::MissingElseInLet;
 use crate::{errors, exp, maybe_recover_from_interpolated_ty_qpath};
 
 #[derive(Debug)]
@@ -3863,7 +3864,7 @@ impl<'a> Parser<'a> {
         let mut base = ast::StructRest::None;
         let mut recovered_async = None;
         let in_if_guard = self.restrictions.contains(Restrictions::IN_IF_GUARD);
-
+        let in_let = self.restrictions.contains(Restrictions::IN_LET);
         let async_block_err = |e: &mut Diag<'_>, span: Span| {
             errors::AsyncBlockIn2015 { span }.add_to_diag(e);
             errors::HelpUseLatestEdition::new().add_to_diag(e);
@@ -3952,6 +3953,17 @@ impl<'a> Parser<'a> {
                         return Err(e);
                     }
 
+                    if in_let {
+                        let mut snapshot = self.create_snapshot_for_diagnostic();
+                        let might_be_stmt = snapshot.token.is_keyword(kw::Return);
+                        snapshot.recover_stmt();
+                        snapshot.bump();
+                        if might_be_stmt && snapshot.eat(exp!(Semi)) {
+                            e.subdiagnostic(MissingElseInLet { span: pth.span.shrink_to_hi() });
+                            self.restore_snapshot(snapshot);
+                            return Err(e);
+                        }
+                    }
                     let guar = e.emit();
                     if pth == kw::Async {
                         recovered_async = Some(guar);
